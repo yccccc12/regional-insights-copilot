@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets and local state
+.env
+.env.*
+!.env.example
+
+# Supabase local
+supabase/.temp/
+supabase/.branches/
+
+# Frontend (later)
+node_modules/
+.next/
+out/
+coverage/
+
+# Editor, OS, Claude local settings
+.DS_Store
+.claude/settings.local.json
