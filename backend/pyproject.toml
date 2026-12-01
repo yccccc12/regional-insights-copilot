@@ -27,4 +27,6 @@ extend-select = ["S"]  # security checks (bandit)
 "tests/**" = ["S101"]  # asserts are how pytest tests work
 
 [tool.pytest.ini_options]
+markers = ["golden: real Qwen calls (paid, slow); run with `pytest -m golden`"]
+addopts = "-m 'not golden'"
 pythonpath = ["."]
