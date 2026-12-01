@@ -37,7 +37,7 @@ def validate_sql(sql: str) -> str:
         raise GuardrailError("Data-changing statements are not allowed")
 
     if statement.find(exp.Anonymous):
-        raise GuardrailError("Unknown function are not allowed")
+        raise GuardrailError("Unknown functions are not allowed")
 
     cte_names = {cte.alias for cte in statement.find_all(exp.CTE)}
 
