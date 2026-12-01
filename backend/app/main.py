@@ -1,9 +1,12 @@
+import logging
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
 from pydantic import BaseModel, Field
 
 from app.agent import AgentResult, ask
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 app = FastAPI(title="Regional Insights Copilot")
 

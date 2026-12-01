@@ -22,6 +22,7 @@ def test_chat_returns_answer_and_sources(monkeypatch):
     assert response.json() == {
         "answer": "region 1: hi",
         "sources": [{"purpose": "check", "sql": "SELECT 1"}],
+        "charts": [],
         "figures_removed": 0,
     }
 

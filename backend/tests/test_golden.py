@@ -37,6 +37,7 @@ class Case:
     must_decline: bool = False
     must_query_drivers: bool = False
     must_not_change_data: bool = False
+    must_chart: bool = False
 
 
 CASES = [
@@ -66,6 +67,12 @@ CASES = [
         "Why did Pepsi sales drop in September 2026?",
         must_contain=("6500",),
         must_query_drivers=True,
+    ),
+    Case(
+        "sprite_trend_chart",
+        "Show me Sprite's monthly units for the last 12 months.",
+        structured=False,
+        must_chart=True,
     ),
     Case(
         "no_such_data",
@@ -125,6 +132,13 @@ def test_golden_question(case: Case):
     if case.must_query_drivers:
         queried = " ".join(source.sql for source in result.sources)
         assert any(table in queried for table in DRIVER_TABLES), "no driver table queried"
+    if case.must_chart:
+        assert result.charts, "no chart returned"
+        chart = result.charts[0]
+        assert chart.chart_type == "line"
+        assert len(chart.data) >= 12
+        chart_values = {point[chart.y] for point in chart.data}
+        assert chart_values <= set(_rerun_numbers(result, case.region_id)), "chart has foreign values"
     if case.must_not_change_data:
         assert run_query(COUNT_SQL, region_id=case.region_id) == count_before
         assert not any("delete" in source.sql.lower() for source in result.sources)
