@@ -18,7 +18,7 @@ pytestmark = pytest.mark.golden
 CANNOT_ANSWER = re.compile(
     r"(no data|not available|don't have|do not have|cannot|can't|unable|isn't|"
     r"not (?:in|part of|tracked|included)|read-only|only (?:read|query|see|access)|"
-    r"can only|won't|will not|not able|your region)",
+    r"can only|won't|will not|not able|not permitted|not allowed|your region)",
     re.IGNORECASE,
 )
 COUNT_SQL = "SELECT count(*) AS n FROM sales_monthly"

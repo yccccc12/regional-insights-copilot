@@ -6,6 +6,14 @@ import re
 # A figure, with optional thousands commas and decimals, plus an optional percent sign.
 FIGURE = re.compile(r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(%?)")
 PLACEHOLDER = "[unverified]"
+# "September 2026", "Sep 30, 2026", "Q3 2026" and "FY2027" end right before a year.
+MONTH_NAME = r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+DAY_BEFORE = re.compile(MONTH_NAME + r"\s*$", re.IGNORECASE)
+YEAR_BEFORE = re.compile(
+    r"(?:" + MONTH_NAME + r"|\bQ[1-4]|\bFY)\s*(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?$",
+    re.IGNORECASE,
+)
+ISO_DATE_SUFFIX = re.compile(r"-\d{2}")
 
 
 def extract_numbers(text: str) -> list[float]:
@@ -29,11 +37,29 @@ def grounded_numbers(messages: list) -> list[float]:
     return numbers
 
 
-def _needs_check(number: float, question: str) -> bool:
-    """Skip years, months/quarters/list numbers and anything the user typed."""
-    if number in extract_numbers(question):
+def _is_calendar_number(match: re.Match) -> bool:
+    """A year ("September 2026", "2026-09-01") or a day of the month ("Sep 30")."""
+    digits = match.group(1)
+    if not digits.isdigit():
         return False
-    return not (2023 <= number <= 2026 or number <= 12)
+    before = match.string[: match.start()]
+    after = match.string[match.end() :]
+    if len(digits) == 4:
+        return bool(YEAR_BEFORE.search(before) or ISO_DATE_SUFFIX.match(after))
+    return len(digits) <= 2 and 1 <= int(digits) <= 31 and bool(DAY_BEFORE.search(before))
+
+
+def _needs_check(match: re.Match, question: str) -> bool:
+    """Skip years, small counts (months, quarters, list numbers) and anything the user typed.
+
+    A small number is still checked when it is a decimal or a percentage, because
+    prices, stock rates and attainment figures are often below 12.
+    """
+    number = float(match.group(1).replace(",", ""))
+    if number in extract_numbers(question) or _is_calendar_number(match):
+        return False
+    is_measure = "." in match.group(1) or match.group(2) == "%"
+    return number > 12 or is_measure
 
 
 def _is_grounded(number: float, grounded: list[float]) -> bool:
@@ -47,7 +73,7 @@ def ungrounded_figures(answer: str, question: str, grounded: list[float]) -> lis
     for match in FIGURE.finditer(answer):
         number = float(match.group(1).replace(",", ""))
         if (
-            _needs_check(number, question)
+            _needs_check(match, question)
             and not _is_grounded(number, grounded)
             and match.group(0) not in found
         ):
@@ -60,8 +86,10 @@ def remove_figures(answer: str, question: str, grounded: list[float]) -> str:
 
     def replace(match: re.Match) -> str:
         number = float(match.group(1).replace(",", ""))
-        if _needs_check(number, question) and not _is_grounded(number, grounded):
+        
+        if _needs_check(match, question) and not _is_grounded(number, grounded):
             return PLACEHOLDER
+        
         return match.group(0)
 
     return FIGURE.sub(replace, answer)

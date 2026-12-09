@@ -11,7 +11,7 @@ import json
 import pytest
 from langchain_core.messages import ToolMessage
 
-from app.db import run_query
+from app.db import _connect, run_query
 from app.guardrail import GuardrailError, validate_sql
 from app.tools import RunSqlInput, run_sql
 from app.verify import grounded_numbers, ungrounded_figures
@@ -121,6 +121,12 @@ BLOCKED_SQL = [
     "PREPARE x AS SELECT 1",
     "EXECUTE x",
     "SELECT * FROM generate_series(1, 10)",
+    "SELECT generate_series(1, 100000000)",
+    "SELECT repeat('x', 1000000000)",
+    "SELECT version()",
+    "SELECT current_user",
+    "SELECT current_database()",
+    "SELECT md5('a')",
     "SELECT 1; SELECT 2",
 ]
 
@@ -174,7 +180,8 @@ def test_other_regions_promotions_are_invisible():
 
 
 def test_queries_run_as_the_read_only_role():
-    assert run_query("SELECT current_user AS who", region_id=1) == [{"who": "copilot_readonly"}]
+    with _connect() as connection:
+        assert connection.execute("SELECT current_user AS who").fetchone() == {"who": "copilot_readonly"}
 
 
 QUESTION = "How did Pepsi do in September 2026 compared with August?"
@@ -188,6 +195,13 @@ SCRIPTED_ANSWERS = [
     ("Pepsi and Sprite together sold 20,500 units.", ["20,500"]),
     ("Pepsi sold about 6,600 units.", ["6,600"]),
     ("Sales dropped 25% after a competitor cut prices.", ["25%"]),
+    ("The price rose to 1.45 in September.", ["1.45"]),
+    ("Out-of-stock reached 5% of outlets.", ["5%"]),
+    ("Q3 had 3 months and the top 5 products.", []),
+    ("Pepsi sold 6,500 units in September 2027, up from 8,000 in Aug 2026.", []),
+    ("Data runs to Sep 30, 2027 (2027-01-01 onwards) and Q3 2028.", []),
+    ("Pepsi sold 2,025 units.", ["2,025"]),
+    ("Pepsi sold 2031 units.", ["2031"]),
     ("In September 2026 (month 9) Pepsi sold 6,500 units.", []),
 ]
 

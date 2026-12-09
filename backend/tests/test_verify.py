@@ -38,7 +38,7 @@ def test_percent_rounding_is_allowed():
 
 
 def test_years_months_and_question_numbers_are_ignored():
-    answer = "In Q3 2026 (2026-09-01), the 3 months showed 12 weeks of 2025 data."
+    answer = "In Q3 2026 (2026-09-01), the 3 months showed 12 weeks of Sep 2025 data."
     assert ungrounded_figures(answer, QUESTION, []) == []
 
 

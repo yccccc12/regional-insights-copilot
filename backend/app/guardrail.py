@@ -6,6 +6,16 @@ ALLOWED_TABLES = {
     "regions", "products", "sales_monthly", "pricing_monthly",
     "outlet_coverage", "stock_availability", "promotions", "sales_targets",
 }
+# Only these functions may run. Anything else (version, repeat, generate_series, pg_*, ...) is rejected, 
+# so a newer sqlglot cannot quietly start allowing a dangerous function.
+ALLOWED_FUNCTIONS = (
+    exp.Sum, exp.Avg, exp.Count, exp.Min, exp.Max, exp.Stddev, exp.PercentileCont,
+    exp.Round, exp.Abs, exp.Floor, exp.Ceil, exp.Greatest, exp.Least,
+    exp.Coalesce, exp.Nullif, exp.Cast, exp.TryCast, exp.Case, exp.If, exp.And, exp.Or,
+    exp.Lag, exp.Lead, exp.RowNumber, exp.Rank, exp.DenseRank, exp.FirstValue, exp.LastValue,
+    exp.TimestampTrunc, exp.DateTrunc, exp.Extract, exp.TimeToStr,
+    exp.Lower, exp.Upper, exp.Concat, exp.Length,
+)
 MAX_ROWS = 500
 FORBIDDEN_NODES = (
     exp.Insert, exp.Update, exp.Delete, exp.Drop, exp.Create, exp.Alter,
@@ -36,8 +46,9 @@ def validate_sql(sql: str) -> str:
     if statement.find(*FORBIDDEN_NODES):
         raise GuardrailError("Data-changing statements are not allowed")
 
-    if statement.find(exp.Anonymous):
-        raise GuardrailError("Unknown functions are not allowed")
+    for function in statement.find_all(exp.Func):
+        if not isinstance(function, ALLOWED_FUNCTIONS):
+            raise GuardrailError(f"Function not allowed: {function.key}")
 
     cte_names = {cte.alias for cte in statement.find_all(exp.CTE)}
 
