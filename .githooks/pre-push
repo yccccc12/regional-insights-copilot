@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Re-check everything that is about to leave this machine, even if pre-commit was skipped.
+root="$(git rev-parse --show-toplevel)"
+empty_tree="$(git hash-object -t tree /dev/null)"
+zero="0000000000000000000000000000000000000000"
+
+while read -r _ local_sha _ remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  base="$remote_sha"
+  [ "$remote_sha" = "$zero" ] && base="$empty_tree"
+  "$root/scripts/check-secrets.sh" "$base" "$local_sha" || {
+    echo "Push cancelled by the secrets check." >&2
+    exit 1
+  }
+done
