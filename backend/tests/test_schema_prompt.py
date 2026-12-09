@@ -11,6 +11,15 @@ from app.schema_prompt import UNKNOWN_PRODUCTS, UNKNOWN_RANGE, schema_brief
 
 RANGE_ROW = {"first_month": date(2023, 10, 1), "last_month": date(2026, 9, 1), "last_promotion": date(2026, 9, 30)}
 PRODUCT_ROWS = [{"product_id": 1, "name": "Sprite"}, {"product_id": 2, "name": "Pepsi"}]
+REGION_ROWS = [{"name": "North"}]
+
+
+def rows_for(sql: str) -> list[dict]:
+    return {
+        schema_prompt.RANGE_QUERY: [RANGE_ROW],
+        schema_prompt.PRODUCTS_QUERY: PRODUCT_ROWS,
+        schema_prompt.REGION_QUERY: REGION_ROWS,
+    }[sql]
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +33,7 @@ def fake_database(monkeypatch, calls: list[int] | None = None):
     def run_query(sql, *, region_id):
         if calls is not None:
             calls.append(region_id)
-        return [RANGE_ROW] if sql == schema_prompt.RANGE_QUERY else PRODUCT_ROWS
+        return rows_for(sql)
 
     monkeypatch.setattr(schema_prompt, "run_query", run_query)
 
@@ -46,11 +55,11 @@ def test_brief_is_cached_until_it_expires(monkeypatch):
 
     schema_brief(1)
     schema_brief(1)
-    assert len(calls) == 2  # one range query and one product query, only once
+    assert len(calls) == 3  # range, products and region, each only once
 
     now[0] += schema_prompt.CACHE_SECONDS + 1
     schema_brief(1)
-    assert len(calls) == 4
+    assert len(calls) == 6
 
 
 def test_each_region_gets_its_own_brief(monkeypatch):
@@ -128,7 +137,7 @@ def test_simultaneous_requests_share_one_lookup(monkeypatch):
     def slow_run_query(sql, *, region_id):
         calls.append(region_id)
         time.sleep(0.05)
-        return [RANGE_ROW] if sql == schema_prompt.RANGE_QUERY else PRODUCT_ROWS
+        return rows_for(sql)
 
     monkeypatch.setattr(schema_prompt, "run_query", slow_run_query)
     start = threading.Barrier(8)
@@ -144,7 +153,7 @@ def test_simultaneous_requests_share_one_lookup(monkeypatch):
     for thread in threads:
         thread.join()
 
-    assert len(calls) == 2  # one range query and one product query in total
+    assert len(calls) == 3  # range, products and region, once in total
     assert len(set(briefs)) == 1
 
 
@@ -154,3 +163,23 @@ def test_brief_matches_the_real_database():
     assert "Data runs from 2023-10 to 2026-09" in brief
     assert "Sprite" in brief
     assert "{" not in brief
+
+
+def test_brief_names_only_the_managers_own_region(monkeypatch):
+    fake_database(monkeypatch)
+
+    brief = schema_brief(1)
+
+    assert "Region: North (the only region you can see)." in brief
+    assert "South" not in brief
+    assert "East" not in brief
+    assert "West" not in brief
+
+
+def test_brief_still_works_when_the_region_cannot_be_found(monkeypatch):
+    def run_query(sql, *, region_id):
+        return [] if sql == schema_prompt.REGION_QUERY else rows_for(sql)
+
+    monkeypatch.setattr(schema_prompt, "run_query", run_query)
+
+    assert f"Region: {schema_prompt.UNKNOWN_REGION} (the only region you can see)." in schema_brief(1)

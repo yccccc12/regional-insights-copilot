@@ -5,7 +5,7 @@ import threading
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -16,7 +16,7 @@ from app.auth import CurrentUser, get_current_user
 from app.config import get_settings
 from app.db import run_query
 from app.progress import RequestCancelled
-from app.ratelimit import RateLimiter
+from app.ratelimit import RateLimiter, RunLimiter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -29,6 +29,9 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 chat_limiter = RateLimiter(max_calls=10, window_seconds=60)
+run_limiter = RunLimiter(get_settings().max_concurrent_runs)
+DISCONNECT_CHECK_SECONDS = 0.5
+CLIENT_CLOSED_REQUEST = 499  # nobody is listening, so the status is only for the logs
 
 
 class ChatRequest(BaseModel):
@@ -69,14 +72,61 @@ def me(user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict:
     return {"role": user.role, "region_id": user.region_id, "region_name": region_name}
 
 
-@app.post("/chat")
-def chat(request: ChatRequest, user: Annotated[CurrentUser, Depends(get_chat_user)]) -> AgentResult:
+def take_run_slot() -> None:
+    """Reserve one of the agent's slots, or refuse at once so requests never pile up."""
+    if not run_limiter.try_acquire():
+        logger.warning("agent busy: all %d run slots are in use", get_settings().max_concurrent_runs)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The assistant is busy. Please try again in a moment.",
+            headers={"Retry-After": "10"},
+        )
+
+
+async def ask_unless_browser_leaves(
+    request: ChatRequest, user: CurrentUser, http_request: Request
+) -> AgentResult | None:
+    """Run the agent in a thread. If the browser goes away, stop it at its next step and return None."""
+    cancelled = threading.Event()
+
+    def report_step(_text: str) -> None:
+        if cancelled.is_set():
+            raise RequestCancelled
+
+    run = asyncio.ensure_future(
+        asyncio.to_thread(
+            ask, request.question, region_id=user.region_id, history=request.history, on_step=report_step
+        )
+    )
+    try:
+        while not run.done():
+            await asyncio.wait({run}, timeout=DISCONNECT_CHECK_SECONDS)
+            if not run.done() and await http_request.is_disconnected():
+                cancelled.set()
+                break
+        return await run
+    except RequestCancelled:
+        logger.info("chat stopped: browser disconnected user=%s", user.user_id)
+        return None
+    finally:
+        cancelled.set()  # also covers the request itself being cancelled
+
+
+@app.post("/chat", response_model=AgentResult)
+async def chat(
+    request: ChatRequest, http_request: Request, user: Annotated[CurrentUser, Depends(get_chat_user)]
+) -> AgentResult | Response:
     logger.info(
         "chat user=%s region=%s question_chars=%d history_turns=%d",
         user.user_id, user.region_id, len(request.question), len(request.history),
     )
-    
-    return ask(request.question, region_id=user.region_id, history=request.history)
+    take_run_slot()
+    try:
+        result = await ask_unless_browser_leaves(request, user, http_request)
+    finally:
+        run_limiter.release()  # after the run has finished or been stopped
+
+    return result if result is not None else Response(status_code=CLIENT_CLOSED_REQUEST)
 
 
 @app.post("/chat/stream")
@@ -86,6 +136,7 @@ async def chat_stream(request: ChatRequest, user: Annotated[CurrentUser, Depends
     If the browser disconnects, the agent stops at its next step instead of running on.
     """
     logger.info("chat stream user=%s region=%s question_chars=%d", user.user_id, user.region_id, len(request.question))
+    take_run_slot()
     loop = asyncio.get_running_loop()
     events: asyncio.Queue[dict | None] = asyncio.Queue()
     disconnected = threading.Event()
@@ -111,6 +162,7 @@ async def chat_stream(request: ChatRequest, user: Annotated[CurrentUser, Depends
             logger.exception("chat stream failed")
             send({"type": "error", "message": "Something went wrong on our side. Try again."})
         finally:
+            run_limiter.release()  # the thread is about to end, so the slot is free again
             send(None)
 
     threading.Thread(target=work, daemon=True).start()

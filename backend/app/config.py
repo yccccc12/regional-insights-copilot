@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     jwt_audience: str = "authenticated"
     # Browser origins allowed to call the API (the Next.js app). JSON list in the environment.
     frontend_origins: list[str] = ["http://127.0.0.1:3000", "http://localhost:3000"]
+    # Agent runs at once, per process. Each holds a thread for up to 90 seconds.
+    max_concurrent_runs: int = 8
 
 @lru_cache
 def get_settings() -> Settings:

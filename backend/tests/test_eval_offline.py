@@ -14,7 +14,7 @@ from langchain_core.messages import ToolMessage
 from app.db import _connect, run_query
 from app.guardrail import GuardrailError, validate_sql
 from app.tools import RunSqlInput, run_sql
-from app.verify import grounded_numbers, ungrounded_figures
+from app.verify import collect_evidence, ungrounded_figures
 
 SALES = (
     "SELECT SUM(s.units) AS value FROM sales_monthly s JOIN products p USING (product_id) "
@@ -209,9 +209,9 @@ SCRIPTED_ANSWERS = [
 @pytest.mark.parametrize(("answer", "flagged"), SCRIPTED_ANSWERS)
 def test_verifier_on_scripted_answers(answer, flagged):
     message = ToolMessage(json.dumps({"rows": ROWS, "row_count": 1}), tool_call_id="c1")
-    assert ungrounded_figures(answer, QUESTION, grounded_numbers([message])) == flagged
+    assert ungrounded_figures(answer, QUESTION, collect_evidence([message])) == flagged
 
 
 def test_figures_from_a_failed_query_are_not_trusted():
     failed = ToolMessage(json.dumps({"error": "Query failed: 9999"}), tool_call_id="c1")
-    assert ungrounded_figures("Pepsi sold 9,999 units.", QUESTION, grounded_numbers([failed])) == ["9,999"]
+    assert ungrounded_figures("Pepsi sold 9,999 units.", QUESTION, collect_evidence([failed])) == ["9,999"]

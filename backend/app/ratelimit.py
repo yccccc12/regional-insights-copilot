@@ -28,3 +28,16 @@ class RateLimiter:
             calls.append(now)
             
             return True
+
+
+class RunLimiter:
+    """At most max_runs agent runs at once, per process. A run keeps its slot until it has really stopped."""
+
+    def __init__(self, max_runs: int) -> None:
+        self._slots = threading.BoundedSemaphore(max_runs)
+
+    def try_acquire(self) -> bool:
+        return self._slots.acquire(blocking=False)
+
+    def release(self) -> None:
+        self._slots.release()

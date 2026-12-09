@@ -17,8 +17,8 @@ from app.progress import ProgressHandler, StepReporter
 from app.schema_prompt import schema_brief
 from app.tools import RunSqlInput, run_sql
 from app.verify import (
-    extract_numbers,
-    grounded_numbers,
+    collect_evidence,
+    evidence_from_rows,
     remove_figures,
     ungrounded_figures,
 )
@@ -215,7 +215,7 @@ def _collect_sources(messages: list) -> list[Source]:
 def _cited(answer: str, question: str, messages: list) -> str:
     """Tag each line with the sources whose rows hold its figures. Numbers match _collect_sources."""
     query_numbers = [
-        extract_numbers(" ".join(str(value) for row in payload.get("rows", []) for value in row.values()))
+        evidence_from_rows(payload.get("rows", [])).numbers
         for _args, payload in _successful_queries(messages)
     ]
     return add_citations(answer, question, query_numbers)
@@ -223,7 +223,9 @@ def _cited(answer: str, question: str, messages: list) -> str:
 
 def _correction(figures: list[str]) -> str:
     return (
-        f"These figures are not in your query results: {', '.join(figures)}. "
+        f"These figures do not match your query results: {', '.join(figures)}. "
+        "Each must be a value a query returned, for the product or channel you named, "
+        "and the answer must not say it grew when the data fell. "
         "Run a query that returns them as columns, or remove them from the answer. "
         "Do not calculate numbers yourself. Reply with the complete corrected answer "
         "in the same structure, not just the changed lines."
@@ -290,8 +292,8 @@ def ask(
 
         answer = messages[-1].content
         report("Checking the figures against the data")
-        grounded = grounded_numbers(messages)
-        unverified = ungrounded_figures(answer, question, grounded)
+        evidence = collect_evidence(messages)
+        unverified = ungrounded_figures(answer, question, evidence)
 
         if not unverified:
             logger.info(
@@ -312,7 +314,7 @@ def ask(
     logger.warning("ask removed %d unverified figure(s) after %.1fs", len(unverified), time.monotonic() - started)
 
     return AgentResult(
-        answer=_cited(remove_figures(answer, question, grounded), question, messages) + UNVERIFIED_NOTE,
+        answer=_cited(remove_figures(answer, question, evidence), question, messages) + UNVERIFIED_NOTE,
         sources=_collect_sources(messages),
         charts=book.charts,
         figures_removed=len(unverified),

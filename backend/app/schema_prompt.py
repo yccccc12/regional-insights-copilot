@@ -19,10 +19,12 @@ RANGE_QUERY = (
     "(SELECT MAX(end_date) FROM promotions) AS last_promotion"
 )
 PRODUCTS_QUERY = "SELECT product_id, name FROM products ORDER BY product_id"
+REGION_QUERY = "SELECT name FROM regions"  # row-level security leaves only the manager's own region
 
 # Used when the database cannot be asked, so the model is never told something stale.
 UNKNOWN_RANGE = "The data range could not be looked up."
 UNKNOWN_PRODUCTS = "not available here, so look names up in the products table"
+UNKNOWN_REGION = "not available here"
 
 SCHEMA_TEMPLATE = """\
 You query a PostgreSQL database of Brightwave Beverages sales. Write one read-only
@@ -38,7 +40,7 @@ SELECT (or WITH ... SELECT) per tool call. Use only the tables below, with no sc
 ## Reference values
 - Products (product_id, name): {products}.
   Match by products.name, never by guessing ids.
-- Regions: North, South, East, West.
+- Region: {region} (the only region you can see).
 - Channels: supermarket, convenience, on_trade, online.
 
 ## Tables
@@ -85,18 +87,27 @@ def _products(region_id: int) -> str:
     return ", ".join(f"{row['product_id']} {row['name']}" for row in rows) or UNKNOWN_PRODUCTS
 
 
-def _fill(data_range: str, products: str) -> str:
+def _region(region_id: int) -> str:
+    rows = run_query(REGION_QUERY, region_id=region_id)
+    return rows[0]["name"] if rows else UNKNOWN_REGION
+
+
+def _fill(data_range: str, products: str, region: str) -> str:
     # replace, not format: the brief may contain literal braces
-    return SCHEMA_TEMPLATE.replace("{data_range}", data_range).replace("{products}", products)
+    return (
+        SCHEMA_TEMPLATE.replace("{data_range}", data_range)
+        .replace("{products}", products)
+        .replace("{region}", region)
+    )
 
 
 def _build(region_id: int) -> tuple[str, float]:
     """The brief and how long it may be reused. Any lookup failure gives the generic wording."""
     try:
-        return _fill(_data_range(region_id), _products(region_id)), CACHE_SECONDS
+        return _fill(_data_range(region_id), _products(region_id), _region(region_id)), CACHE_SECONDS
     except Exception:  # the brief must never stop a question from being answered
         logger.warning("schema brief fell back to generic wording: lookup failed", exc_info=True)
-        return _fill(UNKNOWN_RANGE, UNKNOWN_PRODUCTS), FALLBACK_CACHE_SECONDS
+        return _fill(UNKNOWN_RANGE, UNKNOWN_PRODUCTS, UNKNOWN_REGION), FALLBACK_CACHE_SECONDS
 
 
 def schema_brief(region_id: int) -> str:

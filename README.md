@@ -103,6 +103,7 @@ uv run uvicorn app.main:app --reload
 | `QWEN_MODEL` | Qwen model name |
 | `SUPABASE_URL` | Where login tokens are issued (default `http://127.0.0.1:58421`) |
 | `FRONTEND_ORIGINS` | Browser origins allowed by CORS (JSON list) |
+| `MAX_CONCURRENT_RUNS` | Agent runs at once per process (default 8). Extra questions get a 503 "busy" |
 
 ### 3. Frontend
 
@@ -160,15 +161,23 @@ Not measured yet.
 
 ## Known limitations
 
-- The figure verifier is regex-based. It does not check small whole numbers, abbreviations
-  such as "14k", or whether a figure belongs to the product or channel named beside it.
+- The figure verifier is rule-based and errs towards staying quiet. It catches invented
+  figures, figures that belong to a different product or channel than the sentence names,
+  "grew" claims where the data fell, uncounted units/outlets/stores/days, and "14k"-style
+  figures. It does not catch:
+  - two figures swapped between products that are both named in one sentence
+  - a product called by a different name than the data uses (for example "Coke")
+  - spelled-out numbers ("twelve thousand")
+  - "fell" claims where the data grew, because a "drop" column is legitimately positive
 - The model writes free-form SQL (within the guardrail) rather than calling a fixed set of
   metric tools.
-- The schema brief in the prompt hard-codes the product list and data range.
-- The rate limiter is in memory, so it applies per process.
+- The rate limiter and the cap on concurrent agent runs are in memory, so they apply per
+  process.
+- Stopping a run when the browser disconnects is best effort: a model call or query already
+  in flight finishes first.
+- The prompt still hard-codes the channel list.
 - Conversation history is kept in the browser and sent with each request.
 - There is no tracing, cost tracking or user feedback capture yet.
-- A request keeps running if the browser disconnects.
 
 ## Project background
 

@@ -11,6 +11,7 @@ from app import main
 from app.auth import CurrentUser
 from app.main import ChatRequest
 from app.progress import ProgressHandler, RequestCancelled
+from app.ratelimit import RunLimiter
 from app.tools import RunSqlInput
 
 MANAGER = CurrentUser("u1", "regional_manager", 1)
@@ -116,3 +117,58 @@ def test_stream_that_is_never_read_still_stops_the_agent(monkeypatch):
     asyncio.run(browser_leaves_at_once())
 
     assert stopped.is_set()
+
+
+class BrowserThatLeaves:
+    """Stands in for the request: it reports a disconnect once the agent has started."""
+
+    def __init__(self, started: threading.Event) -> None:
+        self._started = started
+
+    async def is_disconnected(self) -> bool:
+        return self._started.is_set()
+
+
+def test_chat_stops_the_agent_when_the_browser_leaves_and_frees_its_slot(monkeypatch):
+    started = threading.Event()
+    stopped = threading.Event()
+
+    def endless_ask(question, *, region_id, history=(), on_step=None):
+        try:
+            for _ in range(500):  # at most about 5 seconds, so a failing test cannot hang
+                started.set()
+                on_step("working")
+                time.sleep(0.01)
+        except RequestCancelled:
+            stopped.set()
+            raise
+        raise AssertionError("the agent was never told the browser had gone")
+
+    limiter = RunLimiter(1)
+    monkeypatch.setattr("app.main.ask", endless_ask)
+    monkeypatch.setattr(main, "run_limiter", limiter)
+    monkeypatch.setattr(main, "DISCONNECT_CHECK_SECONDS", 0.01)
+
+    response = asyncio.run(main.chat(ChatRequest(question="hi"), BrowserThatLeaves(started), MANAGER))
+
+    assert response.status_code == main.CLIENT_CLOSED_REQUEST
+    assert stopped.is_set()
+    assert limiter.try_acquire()  # the slot came back only after the agent had stopped
+
+
+def test_chat_returns_the_answer_when_the_browser_stays(monkeypatch):
+    class StaysConnected:
+        async def is_disconnected(self) -> bool:
+            return False
+
+    def slow_ask(question, *, region_id, history=(), on_step=None):
+        time.sleep(0.05)
+        return main.AgentResult(answer="done", sources=[])
+
+    monkeypatch.setattr("app.main.ask", slow_ask)
+    monkeypatch.setattr(main, "run_limiter", RunLimiter(1))
+    monkeypatch.setattr(main, "DISCONNECT_CHECK_SECONDS", 0.01)
+
+    result = asyncio.run(main.chat(ChatRequest(question="hi"), StaysConnected(), MANAGER))
+
+    assert result.answer == "done"

@@ -5,13 +5,13 @@ from app import main
 from app.agent import AgentResult, Source
 from app.auth import CurrentUser, get_current_user
 from app.main import app
-from app.ratelimit import RateLimiter
+from app.ratelimit import RateLimiter, RunLimiter
 
 client = TestClient(app)
 MANAGER = CurrentUser("u1", "regional_manager", 1)
 
 
-def fake_ask(question, *, region_id, history=()):
+def fake_ask(question, *, region_id, history=(), on_step=None):
     return AgentResult(
         answer=f"region {region_id}: {question}",
         sources=[Source(purpose="check", sql="SELECT 1")],
@@ -88,3 +88,44 @@ def test_too_many_questions_get_429(monkeypatch):
 
     assert second.status_code == 429
     assert second.headers["Retry-After"] == "60"
+
+
+def failing_ask(question, *, region_id, history=(), on_step=None):
+    raise RuntimeError("model exploded")
+
+
+def test_chat_is_refused_at_once_when_every_run_slot_is_busy(monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.main.ask", lambda *args, **kwargs: calls.append(1))
+    busy = RunLimiter(1)
+    assert busy.try_acquire()
+    monkeypatch.setattr(main, "run_limiter", busy)
+    login_as(MANAGER)
+
+    response = client.post("/chat", json={"question": "hi"})
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "10"
+    assert "busy" in response.json()["detail"]
+    assert calls == []
+
+
+def test_the_run_slot_is_free_again_after_an_answer(monkeypatch):
+    monkeypatch.setattr("app.main.ask", fake_ask)
+    monkeypatch.setattr(main, "run_limiter", RunLimiter(1))
+    login_as(MANAGER)
+
+    assert client.post("/chat", json={"question": "one"}).status_code == 200
+    assert client.post("/chat", json={"question": "two"}).status_code == 200
+
+
+def test_the_run_slot_is_free_again_after_a_failure(monkeypatch):
+    limiter = RunLimiter(1)
+    monkeypatch.setattr(main, "run_limiter", limiter)
+    login_as(MANAGER)
+
+    monkeypatch.setattr("app.main.ask", failing_ask)
+    with pytest.raises(RuntimeError):
+        client.post("/chat", json={"question": "one"})
+
+    assert limiter.try_acquire()

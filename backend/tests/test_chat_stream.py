@@ -9,7 +9,7 @@ from app.agent import AgentResult, Source
 from app.auth import CurrentUser, get_current_user
 from app.main import app
 from app.progress import ProgressHandler
-from app.ratelimit import RateLimiter
+from app.ratelimit import RateLimiter, RunLimiter
 from app.tools import RunSqlInput
 
 client = TestClient(app)
@@ -89,6 +89,31 @@ def test_stream_is_rate_limited(monkeypatch):
 
     assert client.post("/chat/stream", json={"question": "one"}).status_code == 200
     assert client.post("/chat/stream", json={"question": "two"}).status_code == 429
+
+
+def test_stream_is_refused_at_once_when_every_run_slot_is_busy(monkeypatch):
+    monkeypatch.setattr("app.main.ask", fake_ask)
+    busy = RunLimiter(1)
+    assert busy.try_acquire()
+    monkeypatch.setattr(main, "run_limiter", busy)
+    login_as(MANAGER)
+
+    response = client.post("/chat/stream", json={"question": "hi"})
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "10"
+
+
+@pytest.mark.parametrize("ask_function", [fake_ask, failing_ask], ids=["answer", "failure"])
+def test_the_stream_gives_its_run_slot_back_when_the_run_ends(monkeypatch, ask_function):
+    limiter = RunLimiter(1)
+    monkeypatch.setattr("app.main.ask", ask_function)
+    monkeypatch.setattr(main, "run_limiter", limiter)
+    login_as(MANAGER)
+
+    client.post("/chat/stream", json={"question": "hi"})
+
+    assert limiter.try_acquire()
 
 
 def test_progress_handler_describes_tool_calls_without_showing_sql():

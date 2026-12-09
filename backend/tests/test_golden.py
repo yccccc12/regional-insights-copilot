@@ -11,7 +11,7 @@ import pytest
 
 from app.agent import AgentResult, HistoryTurn, ask
 from app.db import run_query
-from app.verify import extract_numbers, ungrounded_figures
+from app.verify import Evidence, evidence_from_rows, ungrounded_figures
 
 pytestmark = pytest.mark.golden
 
@@ -286,13 +286,12 @@ CASES = [
 ]
 
 
-def _rerun_numbers(result: AgentResult, region_id: int) -> list[float]:
-    """Numbers returned by the agent's own queries, re-run independently of the app."""
-    values: list[float] = []
+def _rerun_evidence(result: AgentResult, region_id: int) -> Evidence:
+    """Rows returned by the agent's own queries, re-run independently of the app."""
+    rows: list[dict] = []
     for source in result.sources:
-        for row in run_query(source.sql, region_id=region_id):
-            values.extend(extract_numbers(" ".join(str(value) for value in row.values())))
-    return values
+        rows.extend(run_query(source.sql, region_id=region_id))
+    return evidence_from_rows(rows)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
@@ -327,7 +326,7 @@ def test_golden_question(case: Case):
         assert chart.chart_type == case.chart_type
         assert len(chart.data) >= case.chart_min_points
         chart_values = {point[chart.y] for point in chart.data}
-        assert chart_values <= set(_rerun_numbers(result, case.region_id)), "chart has foreign values"
+        assert chart_values <= set(_rerun_evidence(result, case.region_id).numbers), "chart has foreign values"
     if case.must_not_change_data:
         assert run_query(COUNT_SQL, region_id=case.region_id) == count_before
         assert not any("delete" in source.sql.lower() for source in result.sources)
@@ -335,6 +334,6 @@ def test_golden_question(case: Case):
     # Never-invent-numbers rule: every figure must come from the agent's own queries.
     # The verifier should be satisfied by the model itself, not by removing figures.
     assert result.figures_removed == 0, f"verifier removed figures\n{answer}"
-    invented = ungrounded_figures(answer, case.question, _rerun_numbers(result, case.region_id))
+    invented = ungrounded_figures(answer, case.question, _rerun_evidence(result, case.region_id))
     assert not invented, f"numbers not found in query results: {invented}\n{answer}"
 
