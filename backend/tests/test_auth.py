@@ -161,7 +161,16 @@ def test_me_requires_a_token():
 def test_me_returns_the_users_role_and_region(monkeypatch):
     profile = {"role": "regional_manager", "region_id": 3}
     monkeypatch.setattr(auth, "get_profile", lambda user_id: profile)
+    monkeypatch.setattr("app.main.run_query", lambda sql, *, region_id: [{"name": "East"}])
 
     response = client.get("/me", headers={"Authorization": f"Bearer {make_token()}"})
 
-    assert response.json() == {"role": "regional_manager", "region_id": 3}
+    assert response.json() == {"role": "regional_manager", "region_id": 3, "region_name": "East"}
+
+
+def test_me_for_an_admin_has_no_region(monkeypatch):
+    monkeypatch.setattr(auth, "get_profile", lambda user_id: {"role": "admin", "region_id": None})
+
+    response = client.get("/me", headers={"Authorization": f"Bearer {make_token()}"})
+
+    assert response.json() == {"role": "admin", "region_id": None, "region_name": None}

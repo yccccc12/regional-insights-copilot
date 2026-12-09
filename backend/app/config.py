@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     # Supabase Auth: where login tokens are issued and their public keys are published.
     supabase_url: str = "http://127.0.0.1:58421"
     jwt_audience: str = "authenticated"
+    # Browser origins allowed to call the API (the Next.js app). JSON list in the environment.
+    frontend_origins: list[str] = ["http://127.0.0.1:3000", "http://localhost:3000"]
 
 @lru_cache
 def get_settings() -> Settings:

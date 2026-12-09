@@ -1,17 +1,27 @@
 import logging
 from typing import Annotated
 
+import psycopg
 from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.agent import AgentResult, ask
 from app.auth import CurrentUser, get_current_user
+from app.config import get_settings
+from app.db import run_query
 from app.ratelimit import RateLimiter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Regional Insights Copilot")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().frontend_origins,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 chat_limiter = RateLimiter(max_calls=10, window_seconds=60)
 
 
@@ -41,7 +51,15 @@ def health() -> dict[str, str]:
 
 @app.get("/me")
 def me(user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict:
-    return {"role": user.role, "region_id": user.region_id}
+    region_name = None
+    if user.region_id is not None:
+        try:
+            rows = run_query("SELECT name FROM regions", region_id=user.region_id)
+        except psycopg.Error as error:
+            logger.error("region lookup failed: %s", error)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Service unavailable") from error
+        region_name = rows[0]["name"] if rows else None
+    return {"role": user.role, "region_id": user.region_id, "region_name": region_name}
 
 
 @app.post("/chat")
