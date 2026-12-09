@@ -14,7 +14,7 @@ from app.charts import Chart, ChartBook, ChartInput
 from app.citations import add_citations, strip_citations
 from app.config import get_settings
 from app.progress import ProgressHandler, StepReporter
-from app.schema_prompt import SCHEMA_BRIEF
+from app.schema_prompt import schema_brief
 from app.tools import RunSqlInput, run_sql
 from app.verify import (
     extract_numbers,
@@ -124,10 +124,10 @@ def run_sql_step(query: str, purpose: str, *, region_id: int, book: ChartBook, d
 
     started = time.monotonic()
     result = run_sql(RunSqlInput(query=query, purpose=purpose), region_id=region_id)
-    
+
     if "rows" in result:
         result["query_id"] = book.remember(result["rows"])
-    
+
     logger.info(
         "run_sql purpose=%r rows=%s error=%s ms=%d",
         purpose,
@@ -136,7 +136,7 @@ def run_sql_step(query: str, purpose: str, *, region_id: int, book: ChartBook, d
         (time.monotonic() - started) * 1000,
     )
     logger.debug("run_sql sql=%s", query)
-    
+
     return json.dumps(result, default=str)
 
 
@@ -144,7 +144,7 @@ def chart_step(args: ChartInput, *, book: ChartBook) -> str:
     """One create_chart tool call: validate, store the chart, log."""
     error = book.add_chart(args)
     logger.info("create_chart title=%r error=%s", args.title, error)
-    
+
     return json.dumps({"error": error} if error else {"status": "chart created"})
 
 
@@ -177,7 +177,7 @@ def build_agent(region_id: int, book: ChartBook, deadline: float):
     return create_agent(
         model,
         tools=[run_sql_tool, create_chart_tool],
-        system_prompt=SCHEMA_BRIEF + "\n" + ANSWER_RULES,
+        system_prompt=schema_brief(region_id) + "\n" + ANSWER_RULES,
     )
 
 
@@ -245,7 +245,7 @@ def first_message(question: str, history: Sequence[HistoryTurn]) -> dict:
     ]
 
     earlier = "\n\n".join(exchanges)
-    
+
     return {
         "role": "user",
         "content": (
@@ -269,10 +269,10 @@ def ask(
     """
     report = on_step or (lambda _step: None)
     config: dict = {"recursion_limit": 20}
-    
+
     if on_step:
         config["callbacks"] = [ProgressHandler(report)]
-    
+
     started = time.monotonic()
     deadline = started + TOTAL_BUDGET_SECONDS
     book = ChartBook()
@@ -282,12 +282,12 @@ def ask(
     for attempt in range(MAX_CORRECTIONS + 1):
         try:
             messages = agent.invoke({"messages": messages}, config)["messages"]
-        
+
         except GraphRecursionError:
             logger.warning("ask hit the step limit after %.1fs", time.monotonic() - started)
-        
+
             return AgentResult(answer=TOO_COMPLEX_ANSWER, sources=[])
-        
+
         answer = messages[-1].content
         report("Checking the figures against the data")
         grounded = grounded_numbers(messages)
@@ -303,14 +303,14 @@ def ask(
                 sources=_collect_sources(messages),
                 charts=book.charts,
             )
-        
+
         if attempt == MAX_CORRECTIONS or time.monotonic() > deadline:
             break
 
         messages = [*messages, {"role": "user", "content": _correction(unverified)}]
 
     logger.warning("ask removed %d unverified figure(s) after %.1fs", len(unverified), time.monotonic() - started)
-    
+
     return AgentResult(
         answer=_cited(remove_figures(answer, question, grounded), question, messages) + UNVERIFIED_NOTE,
         sources=_collect_sources(messages),

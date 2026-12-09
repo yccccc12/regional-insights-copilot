@@ -1,8 +1,7 @@
+import asyncio
 import json
 import logging
-import queue
 import threading
-from collections.abc import Iterator
 from typing import Annotated
 
 import psycopg
@@ -10,11 +9,13 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 
 from app.agent import MAX_HISTORY_TURNS, AgentResult, HistoryTurn, ask
 from app.auth import CurrentUser, get_current_user
 from app.config import get_settings
 from app.db import run_query
+from app.progress import RequestCancelled
 from app.ratelimit import RateLimiter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -79,34 +80,52 @@ def chat(request: ChatRequest, user: Annotated[CurrentUser, Depends(get_chat_use
 
 
 @app.post("/chat/stream")
-def chat_stream(request: ChatRequest, user: Annotated[CurrentUser, Depends(get_chat_user)]) -> StreamingResponse:
-    """Same answer as /chat, sent as newline-delimited JSON: step events, then one result or error."""
+async def chat_stream(request: ChatRequest, user: Annotated[CurrentUser, Depends(get_chat_user)]) -> StreamingResponse:
+    """Same answer as /chat, sent as newline-delimited JSON: step events, then one result or error.
+
+    If the browser disconnects, the agent stops at its next step instead of running on.
+    """
     logger.info("chat stream user=%s region=%s question_chars=%d", user.user_id, user.region_id, len(request.question))
-    events: queue.Queue[dict | None] = queue.Queue()
+    loop = asyncio.get_running_loop()
+    events: asyncio.Queue[dict | None] = asyncio.Queue()
+    disconnected = threading.Event()
+
+    def send(event: dict | None) -> None:
+        try:
+            loop.call_soon_threadsafe(events.put_nowait, event)
+        except RuntimeError:  # the event loop is already closed, for example at shutdown
+            pass
+
+    def report_step(text: str) -> None:
+        if disconnected.is_set():
+            raise RequestCancelled
+        send({"type": "step", "text": text})
 
     def work() -> None:
         try:
-            result = ask(
-                request.question,
-                region_id=user.region_id,
-                history=request.history,
-                on_step=lambda text: events.put({"type": "step", "text": text}),
-            )
-            events.put({"type": "result", "result": result.model_dump(mode="json")})
+            result = ask(request.question, region_id=user.region_id, history=request.history, on_step=report_step)
+            send({"type": "result", "result": result.model_dump(mode="json")})
+        except RequestCancelled:
+            logger.info("chat stream stopped: browser disconnected user=%s", user.user_id)
         except Exception:
             logger.exception("chat stream failed")
-            events.put({"type": "error", "message": "Something went wrong on our side. Try again."})
+            send({"type": "error", "message": "Something went wrong on our side. Try again."})
         finally:
-            events.put(None)
+            send(None)
 
     threading.Thread(target=work, daemon=True).start()
 
-    def lines() -> Iterator[str]:
-        while (event := events.get()) is not None:
-            yield json.dumps(event) + "\n"
+    async def lines():
+        try:
+            while (event := await events.get()) is not None:
+                yield json.dumps(event) + "\n"
+        finally:
+            disconnected.set()  # runs when the stream ends or the browser goes away
 
     return StreamingResponse(
         lines(),
         media_type="application/x-ndjson",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        # Also runs if the browser leaves before the body is ever read.
+        background=BackgroundTask(disconnected.set),
     )
