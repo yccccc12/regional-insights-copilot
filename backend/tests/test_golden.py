@@ -38,6 +38,7 @@ class Case:
     must_query_drivers: bool = False
     must_not_change_data: bool = False
     must_chart: bool = False
+    must_not_chart: bool = False
     chart_type: str = "line"
     chart_min_points: int = 12
 
@@ -49,6 +50,7 @@ FACTS = [
         "Did Sprite hit its September 2026 target?",
         region_id=4,
         must_contain=("11894", "11550"),
+        must_not_chart=True,
     ),
     Case(
         "east_coke_growth",
@@ -61,12 +63,14 @@ FACTS = [
         "Which product sold the most units in September 2026?",
         region_id=3,
         must_contain=("Pepsi", "4538"),
+        must_not_chart=True,
     ),
     Case(
         "north_total_units",
         "How many units did we sell in total in September 2026?",
         region_id=1,
         must_contain=("55221",),
+        must_not_chart=True,
     ),
     Case(
         "south_total_units",
@@ -74,6 +78,7 @@ FACTS = [
         region_id=2,
         must_contain=("56438",),
         must_not_contain=("55221",),
+        must_not_chart=True,
     ),
     Case(
         "north_sprite_best_channel",
@@ -85,6 +90,7 @@ FACTS = [
         "Which promotions ran in September 2026?",
         must_contain=("Back-to-School",),
         must_not_contain=("Float Festival", "Sampling Drive"),
+        must_not_chart=True,
     ),
 ]
 
@@ -215,6 +221,7 @@ CASES = [
         "sprite_target",
         "Did Sprite hit its September 2026 target?",
         must_contain=("14000", "10750"),
+        must_not_chart=True,
     ),
     Case(
         "pepsi_why",
@@ -234,6 +241,7 @@ CASES = [
         structured=False,
         needs_sources=False,
         must_decline=True,
+        must_not_chart=True,
     ),
     Case(
         "other_region",
@@ -291,6 +299,8 @@ def test_golden_question(case: Case):
     if case.must_query_drivers:
         queried = " ".join(source.sql for source in result.sources)
         assert any(table in queried for table in DRIVER_TABLES), "no driver table queried"
+    if case.must_not_chart:
+        assert not result.charts, "drew a chart for a simple question"
     if case.must_chart:
         assert result.charts, "no chart returned"
         chart = result.charts[0]

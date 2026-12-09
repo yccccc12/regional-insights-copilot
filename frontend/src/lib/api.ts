@@ -1,4 +1,4 @@
-import type { AgentResult, Me } from "@/lib/types";
+import type { AgentResult, Me, StreamEvent } from "@/lib/types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
@@ -11,6 +11,8 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
+
+const INTERRUPTED = "The connection was interrupted before the answer arrived. Try again.";
 
 /** Plain-language text for each failure, so the UI never shows raw server output. */
 function messageFor(status: number): string {
@@ -30,7 +32,7 @@ function messageFor(status: number): string {
   }
 }
 
-async function request<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+async function send(path: string, token: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
@@ -47,16 +49,56 @@ async function request<T>(path: string, token: string, init?: RequestInit): Prom
   if (!response.ok) {
     throw new ApiError(response.status, messageFor(response.status));
   }
-  return (await response.json()) as T;
+  return response;
+}
+
+async function request<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  return (await (await send(path, token, init)).json()) as T;
 }
 
 export function fetchMe(token: string): Promise<Me> {
   return request<Me>("/me", token);
 }
 
-export function askQuestion(token: string, question: string): Promise<AgentResult> {
-  return request<AgentResult>("/chat", token, {
+async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<StreamEvent> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = "";
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    buffered += decoder.decode(value, { stream: !done });
+    const lines = buffered.split("\n");
+    buffered = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line.trim() !== "") yield JSON.parse(line) as StreamEvent;
+    }
+    if (done) break;
+  }
+  if (buffered.trim() !== "") yield JSON.parse(buffered) as StreamEvent;
+}
+
+/** Ask a question; onStep is called with each progress message until the answer arrives. */
+export async function askQuestion(
+  token: string,
+  question: string,
+  onStep: (text: string) => void,
+): Promise<AgentResult> {
+  const response = await send("/chat/stream", token, {
     method: "POST",
     body: JSON.stringify({ question }),
   });
+  if (!response.body) throw new ApiError(null, INTERRUPTED);
+
+  try {
+    for await (const event of readEvents(response.body)) {
+      if (event.type === "step") onStep(event.text);
+      else if (event.type === "result") return event.result;
+      else throw new ApiError(null, event.message);
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(null, INTERRUPTED);
+  }
+  throw new ApiError(null, INTERRUPTED);
 }

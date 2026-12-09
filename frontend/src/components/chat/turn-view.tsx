@@ -1,6 +1,7 @@
 import { AnswerText } from "@/components/chat/answer-text";
 import { ChartView } from "@/components/chat/chart-view";
 import { SourcesList } from "@/components/chat/sources-list";
+import { StepList } from "@/components/chat/step-list";
 import type { Turn } from "@/lib/use-chat";
 
 export function TurnView({ turn }: { turn: Turn }) {
@@ -10,10 +11,10 @@ export function TurnView({ turn }: { turn: Turn }) {
 
       <div className="mt-5" aria-live="polite">
         {turn.status === "loading" && (
-          <p className="flex items-center gap-2.5 text-muted-foreground">
-            <span className="size-2 animate-pulse rounded-full bg-primary" aria-hidden />
-            Checking your region&apos;s sales data. This can take up to a minute.
-          </p>
+          <div>
+            <StepList steps={turn.steps} running />
+            <p className="mt-3 text-xs text-muted-foreground">This can take up to a minute.</p>
+          </div>
         )}
 
         {turn.status === "error" && (
@@ -29,6 +30,17 @@ export function TurnView({ turn }: { turn: Turn }) {
               <ChartView key={index} chart={chart} />
             ))}
             <SourcesList sources={turn.result.sources} />
+            {turn.steps.length > 0 && (
+              <details className="group mt-4 text-sm">
+                <summary className="cursor-pointer list-none text-muted-foreground marker:hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                  <span className="mr-1.5 inline-block transition-transform group-open:rotate-90">▸</span>
+                  How this was worked out ({turn.steps.length} steps)
+                </summary>
+                <div className="mt-2">
+                  <StepList steps={turn.steps} running={false} />
+                </div>
+              </details>
+            )}
           </>
         )}
       </div>

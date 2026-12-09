@@ -1,4 +1,4 @@
-export type ChartType = "line" | "bar";
+export type ChartType = "line" | "bar" | "pie";
 
 export type ChartValue = string | number | null;
 
@@ -23,6 +23,12 @@ export type AgentResult = {
   charts: ChartSpec[];
   figures_removed: number;
 };
+
+/** One line of the POST /chat/stream response. */
+export type StreamEvent =
+  | { type: "step"; text: string }
+  | { type: "result"; result: AgentResult }
+  | { type: "error"; message: string };
 
 /** What GET /me returns. */
 export type Me = {

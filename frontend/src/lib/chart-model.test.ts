@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildChartModel, formatXLabel, labelFor } from "@/lib/chart-model";
+import { buildChartModel, buildPieModel, formatXLabel, labelFor } from "@/lib/chart-model";
 import type { ChartSpec } from "@/lib/types";
 
 const base: ChartSpec = { chart_type: "line", title: "t", x: "month", y: "units", series: null, data: [] };
@@ -44,6 +44,30 @@ describe("buildChartModel", () => {
     const model = buildChartModel({ ...base, data: [{ month: "2026-08-01", units: null }] });
 
     expect(model.rows[0].s0).toBeNull();
+  });
+});
+
+describe("buildPieModel", () => {
+  const pie: ChartSpec = { ...base, chart_type: "pie", x: "channel", data: [] };
+
+  it("makes one slice per row with its own colour", () => {
+    const slices = buildPieModel({
+      ...pie,
+      data: [
+        { channel: "supermarket", units: 6071 },
+        { channel: "online", units: "2035" },
+      ],
+    });
+
+    expect(slices.map((slice) => [slice.label, slice.value])).toEqual([
+      ["supermarket", 6071],
+      ["online", 2035],
+    ]);
+    expect(slices[0].fill).not.toBe(slices[1].fill);
+  });
+
+  it("treats a value that is not a number as zero", () => {
+    expect(buildPieModel({ ...pie, data: [{ channel: "online", units: null }] })[0].value).toBe(0);
   });
 });
 

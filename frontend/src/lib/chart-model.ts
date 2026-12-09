@@ -42,6 +42,21 @@ function toNumber(value: ChartValue | undefined): number | null {
   return null;
 }
 
+export type PieSlice = { key: string; label: string; value: number; fill: string };
+
+/** One slice per row. Keys are positional for the same reason as in buildChartModel. */
+export function buildPieModel(chart: ChartSpec): PieSlice[] {
+  return chart.data.map((row, index) => {
+    const color = SERIES_COLORS[index % SERIES_COLORS.length];
+    return {
+      key: `s${index}`,
+      label: formatXLabel(String(row[chart.x])),
+      value: toNumber(row[chart.y]) ?? 0,
+      fill: color,
+    };
+  });
+}
+
 /**
  * Rows and series ready for Recharts. Series keys are positional (s0, s1, ...) because
  * product or channel names can contain characters that are not valid in a CSS variable.

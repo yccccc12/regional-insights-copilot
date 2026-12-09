@@ -12,25 +12,31 @@ from pydantic import BaseModel, Field
 
 MAX_POINTS = 60
 MAX_SERIES = 6
+MAX_PIE_SLICES = 6
 MAX_CHARTS = 2
 
 
 class ChartInput(BaseModel):
     query_id: str = Field(description="The query_id returned by an earlier run_sql call.")
-    chart_type: Literal["line", "bar"] = Field(
-        description="line for a trend over time, bar for a comparison."
+    chart_type: Literal["line", "bar", "pie"] = Field(
+        description=(
+            "line for a trend over time, bar for a comparison, "
+            "pie for each part's share of one total."
+        )
     )
-    x: str = Field(description="Column for the horizontal axis, such as month or product.")
-    y: str = Field(description="Numeric column to plot, such as units.")
+    x: str = Field(
+        description="Column for the horizontal axis (the slice label for a pie), such as month or product."
+    )
+    y: str = Field(description="Numeric column to plot (the slice size for a pie), such as units.")
     series: str | None = Field(
         default=None,
-        description="Optional column that splits the data into several lines or bars.",
+        description="Optional column that splits the data into several lines or bars. Not used for a pie.",
     )
     title: str = Field(max_length=80, description="Short chart title.")
 
 
 class Chart(BaseModel):
-    chart_type: Literal["line", "bar"]
+    chart_type: Literal["line", "bar", "pie"]
     title: str
     x: str
     y: str
@@ -104,6 +110,20 @@ class ChartBook:
             return f"Unknown column(s) {missing}. Available: {list(rows[0])}."
         if not all(_is_number(row[args.y]) for row in rows):
             return f"Column {args.y!r} must be numeric in every row."
+        if args.chart_type == "pie":
+            return self._pie_problem(args, rows)
         if args.series and len({row[args.series] for row in rows}) > MAX_SERIES:
             return f"Too many series in {args.series!r} (max {MAX_SERIES})."
+        return None
+
+    @staticmethod
+    def _pie_problem(args: ChartInput, rows: list[dict]) -> str | None:
+        if args.series:
+            return "A pie chart has no series. Return one row per slice."
+        if len(rows) > MAX_PIE_SLICES:
+            return f"Too many slices ({len(rows)}). A pie has at most {MAX_PIE_SLICES}; use a bar chart."
+        if len({row[args.x] for row in rows}) != len(rows):
+            return f"Each {args.x!r} value must appear once, one row per slice."
+        if any(row[args.y] < 0 for row in rows) or sum(row[args.y] for row in rows) <= 0:
+            return "A pie needs non-negative values that add up to more than zero."
         return None

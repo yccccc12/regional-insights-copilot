@@ -132,3 +132,12 @@ def test_no_more_corrections_once_the_time_budget_is_used(monkeypatch):
 
     assert fake.calls == 1  # no correction rounds
     assert result.answer == "Pepsi sold 6,500, down [unverified]." + UNVERIFIED_NOTE
+
+
+def test_progress_steps_are_reported_to_the_caller(monkeypatch):
+    use_agent(monkeypatch, ["Pepsi sold 6,500 units."])
+    steps: list[str] = []
+
+    ask(QUESTION, region_id=1, on_step=steps.append)
+
+    assert steps == ["Checking the figures against the data"]

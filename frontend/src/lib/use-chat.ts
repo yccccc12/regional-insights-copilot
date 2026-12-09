@@ -9,6 +9,7 @@ export type Turn = {
   id: number;
   question: string;
   status: "loading" | "done" | "error";
+  steps: string[];
   result?: AgentResult;
   error?: string;
 };
@@ -28,7 +29,12 @@ export function useChat({ getToken, onSessionExpired }: Options) {
       const update = (patch: Partial<Turn>) =>
         setTurns((current) => current.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)));
 
-      setTurns((current) => [...current, { id, question, status: "loading" }]);
+      const addStep = (text: string) =>
+        setTurns((current) =>
+          current.map((turn) => (turn.id === id ? { ...turn, steps: [...turn.steps, text] } : turn)),
+        );
+
+      setTurns((current) => [...current, { id, question, status: "loading", steps: [] }]);
 
       try {
         const token = await getToken();
@@ -36,7 +42,7 @@ export function useChat({ getToken, onSessionExpired }: Options) {
           onSessionExpired();
           return;
         }
-        update({ status: "done", result: await askQuestion(token, question) });
+        update({ status: "done", result: await askQuestion(token, question, addStep) });
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) onSessionExpired();
         const message = error instanceof ApiError ? error.message : "Something went wrong. Try again.";

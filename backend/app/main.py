@@ -1,9 +1,14 @@
+import json
 import logging
+import queue
+import threading
+from collections.abc import Iterator
 from typing import Annotated
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.agent import AgentResult, ask
@@ -67,3 +72,36 @@ def chat(request: ChatRequest, user: Annotated[CurrentUser, Depends(get_chat_use
     logger.info("chat user=%s region=%s question_chars=%d", user.user_id, user.region_id, len(request.question))
     
     return ask(request.question, region_id=user.region_id)
+
+
+@app.post("/chat/stream")
+def chat_stream(request: ChatRequest, user: Annotated[CurrentUser, Depends(get_chat_user)]) -> StreamingResponse:
+    """Same answer as /chat, sent as newline-delimited JSON: step events, then one result or error."""
+    logger.info("chat stream user=%s region=%s question_chars=%d", user.user_id, user.region_id, len(request.question))
+    events: queue.Queue[dict | None] = queue.Queue()
+
+    def work() -> None:
+        try:
+            result = ask(
+                request.question,
+                region_id=user.region_id,
+                on_step=lambda text: events.put({"type": "step", "text": text}),
+            )
+            events.put({"type": "result", "result": result.model_dump(mode="json")})
+        except Exception:
+            logger.exception("chat stream failed")
+            events.put({"type": "error", "message": "Something went wrong on our side. Try again."})
+        finally:
+            events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def lines() -> Iterator[str]:
+        while (event := events.get()) is not None:
+            yield json.dumps(event) + "\n"
+
+    return StreamingResponse(
+        lines(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

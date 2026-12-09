@@ -4,14 +4,31 @@ import { describe, expect, it } from "vitest";
 import { TurnView } from "@/components/chat/turn-view";
 
 describe("TurnView", () => {
-  it("shows a loading message while waiting", () => {
-    render(<TurnView turn={{ id: 1, question: "Q?", status: "loading" }} />);
+  it("shows a starting message before the first step arrives", () => {
+    render(<TurnView turn={{ id: 1, question: "Q?", status: "loading", steps: [] }} />);
 
-    expect(screen.getByText(/Checking your region/)).toBeInTheDocument();
+    expect(screen.getByText("Getting started")).toBeInTheDocument();
+  });
+
+  it("lists the agent's steps while it works", () => {
+    render(
+      <TurnView
+        turn={{
+          id: 1,
+          question: "Q?",
+          status: "loading",
+          steps: ["Reading your question", "Querying the data: Sprite units"],
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Reading your question")).toBeInTheDocument();
+    expect(screen.getByText("Querying the data: Sprite units")).toBeInTheDocument();
+    expect(screen.queryByText("Getting started")).not.toBeInTheDocument();
   });
 
   it("shows the error as an alert", () => {
-    render(<TurnView turn={{ id: 1, question: "Q?", status: "error", error: "Try again in a minute." }} />);
+    render(<TurnView turn={{ id: 1, question: "Q?", status: "error", steps: [], error: "Try again in a minute." }} />);
 
     expect(screen.getByRole("alert")).toHaveTextContent("Try again in a minute.");
   });
@@ -23,6 +40,7 @@ describe("TurnView", () => {
           id: 1,
           question: "Q?",
           status: "done",
+          steps: ["Reading your question", "Checking the figures against the data"],
           result: {
             answer: "**Observations**\n- North sold 38,482 units [unverified]",
             sources: [{ purpose: "Q3 units", sql: "SELECT 1" }],
@@ -36,5 +54,6 @@ describe("TurnView", () => {
     expect(screen.getByRole("heading", { name: "Observations" })).toBeInTheDocument();
     expect(screen.getByText("unverified")).toBeInTheDocument();
     expect(screen.getByText("Q3 units")).toBeInTheDocument();
+    expect(screen.getByText(/How this was worked out \(2 steps\)/)).toBeInTheDocument();
   });
 });

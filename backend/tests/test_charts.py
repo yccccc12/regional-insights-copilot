@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from app.charts import MAX_CHARTS, MAX_POINTS, ChartBook, ChartInput
+from app.charts import MAX_CHARTS, MAX_PIE_SLICES, MAX_POINTS, ChartBook, ChartInput
 
 ROWS = [
     {"month": date(2026, 7, 1), "product": "Sprite", "units": 12482, "price": Decimal("1.20")},
@@ -79,6 +79,49 @@ def test_too_many_points_is_rejected():
 def test_too_many_series_is_rejected():
     rows = [{"month": 1, "product": f"P{index}", "units": index} for index in range(7)]
     assert "Too many series" in book_with(rows).add_chart(chart_input(series="product"))
+
+
+CHANNELS = [
+    {"channel": "supermarket", "units": 6071},
+    {"channel": "convenience", "units": 3907},
+    {"channel": "online", "units": 2035},
+    {"channel": "on_trade", "units": 1987},
+]
+
+
+def pie_input(**overrides) -> ChartInput:
+    return chart_input(chart_type="pie", x="channel", title="Sprite by channel", **overrides)
+
+
+def test_valid_pie_keeps_one_row_per_slice():
+    book = book_with(CHANNELS)
+
+    assert book.add_chart(pie_input()) is None
+
+    chart = book.charts[0]
+    assert chart.chart_type == "pie"
+    assert chart.data == CHANNELS
+
+
+def test_pie_with_a_series_is_rejected():
+    assert "no series" in book_with(CHANNELS).add_chart(pie_input(series="channel"))
+
+
+def test_pie_with_too_many_slices_is_rejected():
+    rows = [{"channel": f"C{index}", "units": index + 1} for index in range(MAX_PIE_SLICES + 1)]
+    assert "Too many slices" in book_with(rows).add_chart(pie_input())
+
+
+def test_pie_with_repeated_labels_is_rejected():
+    rows = [{"channel": "online", "units": 5}, {"channel": "online", "units": 7}]
+    assert "once" in book_with(rows).add_chart(pie_input())
+
+
+def test_pie_with_negative_or_zero_total_is_rejected():
+    negative = [{"channel": "a", "units": 10}, {"channel": "b", "units": -2}]
+    zero = [{"channel": "a", "units": 0}, {"channel": "b", "units": 0}]
+    assert "non-negative" in book_with(negative).add_chart(pie_input())
+    assert "non-negative" in book_with(zero).add_chart(pie_input())
 
 
 def test_duplicate_chart_is_rejected():
