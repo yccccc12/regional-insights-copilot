@@ -136,4 +136,6 @@ def test_chart_limit_per_answer():
     book.add_chart(chart_input(y="units"))
     book.add_chart(chart_input(y="price"))
     assert len(book.charts) == MAX_CHARTS
-    assert "At most" in book.add_chart(chart_input(chart_type="bar"))
+    error = book.add_chart(chart_input(chart_type="bar"))
+    assert "already created" in error
+    assert "Do not call create_chart again" in error

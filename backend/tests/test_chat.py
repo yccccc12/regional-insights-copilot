@@ -11,7 +11,7 @@ client = TestClient(app)
 MANAGER = CurrentUser("u1", "regional_manager", 1)
 
 
-def fake_ask(question, *, region_id, history=(), on_step=None):
+def fake_ask(question, *, region_id, history=(), on_step=None, user_id=None):
     return AgentResult(
         answer=f"region {region_id}: {question}",
         sources=[Source(purpose="check", sql="SELECT 1")],
@@ -90,7 +90,7 @@ def test_too_many_questions_get_429(monkeypatch):
     assert second.headers["Retry-After"] == "60"
 
 
-def failing_ask(question, *, region_id, history=(), on_step=None):
+def failing_ask(question, *, region_id, history=(), on_step=None, user_id=None):
     raise RuntimeError("model exploded")
 
 

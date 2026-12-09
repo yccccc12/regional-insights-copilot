@@ -4,12 +4,15 @@ A figure is flagged when:
 - no query returned it;
 - it only appears in rows about other products or channels than the sentence names;
 - the sentence says a measure grew, but every matching value in the data is negative;
+- the sentence says a percentage fell, but every matching value is positive (the prompt
+  requires signed percent change);
+- the figure is closest to one product while the data gives it to another named product;
 - it is a count of units, outlets, stores or days that no query returned.
 
 Figures such as "14k" and "1.2M" are read at their full value. The rules lean towards
 staying quiet: rows without labels (plain totals) never trigger the entity check, and a
-falling measure is not checked, because "fell by 1,500" legitimately matches a positive
-"drop" column.
+fall in a plain number is not checked, because "fell by 1,500" legitimately matches a
+positive "drop" column.
 """
 
 import json
@@ -41,6 +44,11 @@ SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+|\n\s*")
 # A growth word shortly before a figure, with no other figure in between.
 GROWTH_BEFORE = re.compile(
     r"\b(?:grew|grow|grown|growth|rose|rise|risen|up|increased?|gained?|higher|climbed|jumped|surged?|improved?)\b"
+    r"[^\d%]{0,25}$",
+    re.IGNORECASE,
+)
+DECLINE_BEFORE = re.compile(
+    r"\b(?:fell|fall|fallen|dropped|drop|declined?|decreased?|down|lower|slipped|dipped|shrank)\b"
     r"[^\d%]{0,25}$",
     re.IGNORECASE,
 )
@@ -124,14 +132,21 @@ def collect_evidence(messages: list) -> Evidence:
 
 
 def _is_calendar_number(match: re.Match) -> bool:
-    """A year ("September 2026", "2026-09-01") or a day of the month ("Sep 30")."""
+    """A year ("September 2026", "2026-09-01", "of 2026 volume") or a day of the month ("Sep 30").
+
+    A plain 2000-2100 is read as a year unless it is a percentage, abbreviated or a count
+    ("2050 units"); a figure written with a comma ("2,026") is never a year.
+    """
     digits = match["number"]
     if not digits.isdigit():
         return False
     before = match.string[: match.start()]
     after = match.string[match.end() :]
     if len(digits) == 4:
-        return bool(YEAR_BEFORE.search(before) or ISO_DATE_SUFFIX.match(after))
+        if YEAR_BEFORE.search(before) or ISO_DATE_SUFFIX.match(after):
+            return True
+        is_plain = not match["percent"] and not _suffix(match) and not COUNT_UNIT.match(after)
+        return is_plain and 2000 <= int(digits) <= 2100
     return len(digits) <= 2 and 1 <= int(digits) <= 31 and bool(DAY_BEFORE.search(before))
 
 
@@ -175,6 +190,18 @@ def _named_in(sentence: str, labels: frozenset[str]) -> set[str]:
     }
 
 
+def _owner_label(sentence: str, figure_start: int, named: set[str]) -> str | None:
+    """The named label closest before the figure, unless another figure sits between them."""
+    owner_end, owner = -1, None
+    for label in named:
+        for found in re.finditer(rf"(?<!\w){re.escape(label)}(?!\w)", sentence[:figure_start], re.IGNORECASE):
+            if found.end() > owner_end:
+                owner_end, owner = found.end(), label
+    if owner is None or FIGURE.search(sentence, owner_end, figure_start):
+        return None
+    return owner
+
+
 def find_unverified(answer: str, question: str, evidence: Evidence) -> list[re.Match]:
     """The figures in the answer that the evidence does not support, in order."""
     suggestions = SUGGESTIONS_HEADING.search(answer)
@@ -199,10 +226,18 @@ def find_unverified(answer: str, question: str, evidence: Evidence) -> list[re.M
                 unverified.append(match)  # the figure belongs to another product or channel
                 continue
 
-            if GROWTH_BEFORE.search(answer[start : match.start()]):
-                matching = [value for row in rows for value in row.values if _matches(match, value)]
-                if all(value < 0 for value in matching):
-                    unverified.append(match)  # said to grow, but the data fell
+            if len(named) > 1:
+                owner = _owner_label(answer[start:end], match.start() - start, named)
+                if owner and all(row.labels and owner not in row.labels for row in rows):
+                    unverified.append(match)  # the figure belongs to the other product named
+                    continue
+
+            before = answer[start : match.start()]
+            matching = [value for row in rows for value in row.values if _matches(match, value)]
+            if GROWTH_BEFORE.search(before) and all(value < 0 for value in matching):
+                unverified.append(match)  # said to grow, but the data fell
+            elif DECLINE_BEFORE.search(before) and match["percent"] and all(value > 0 for value in matching):
+                unverified.append(match)  # said to fall, but the percent change grew
 
     return unverified
 

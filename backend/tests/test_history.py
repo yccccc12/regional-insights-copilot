@@ -82,7 +82,7 @@ def test_the_agent_receives_the_history_in_its_first_message(monkeypatch):
 def test_endpoint_passes_history_to_the_agent(monkeypatch):
     seen = {}
 
-    def fake_ask(question, *, region_id, history=(), on_step=None):
+    def fake_ask(question, *, region_id, history=(), on_step=None, user_id=None):
         seen["history"] = list(history)
         return AgentResult(answer="ok", sources=[])
 

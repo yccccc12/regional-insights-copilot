@@ -165,10 +165,10 @@ Not measured yet.
   figures, figures that belong to a different product or channel than the sentence names,
   "grew" claims where the data fell, uncounted units/outlets/stores/days, and "14k"-style
   figures. It does not catch:
-  - two figures swapped between products that are both named in one sentence
   - a product called by a different name than the data uses (for example "Coke")
   - spelled-out numbers ("twelve thousand")
-  - "fell" claims where the data grew, because a "drop" column is legitimately positive
+  - "fell" claims about plain numbers where the data grew, because a "drop" column is
+    legitimately positive (only percentages are checked)
 - The model writes free-form SQL (within the guardrail) rather than calling a fixed set of
   metric tools.
 - The rate limiter and the cap on concurrent agent runs are in memory, so they apply per
@@ -177,7 +177,9 @@ Not measured yet.
   in flight finishes first.
 - The prompt still hard-codes the channel list.
 - Conversation history is kept in the browser and sent with each request.
-- There is no tracing, cost tracking or user feedback capture yet.
+- Tracing is optional (Langfuse, on when `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
+  are set). Only the first 20 rows of each query result are sent to Langfuse. There is no
+  user feedback capture yet.
 
 ## Project background
 

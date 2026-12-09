@@ -22,7 +22,7 @@ PRODUCTS_QUERY = "SELECT product_id, name FROM products ORDER BY product_id"
 REGION_QUERY = "SELECT name FROM regions"  # row-level security leaves only the manager's own region
 
 # Used when the database cannot be asked, so the model is never told something stale.
-UNKNOWN_RANGE = "The data range could not be looked up."
+UNKNOWN_RANGE = 'The data range could not be looked up. Use MAX(month) as "latest month".'
 UNKNOWN_PRODUCTS = "not available here, so look names up in the products table"
 UNKNOWN_REGION = "not available here"
 
@@ -33,8 +33,7 @@ SELECT (or WITH ... SELECT) per tool call. Use only the tables below, with no sc
 ## Scope
 - Rows are already limited to the manager's own region. Never add a region filter and
   never mention other regions. If a query returns no rows, say no data is available.
-- {data_range} Use MAX(month) as
-  "latest month". Never use CURRENT_DATE or NOW().
+- {data_range} Never use CURRENT_DATE or NOW().
 - Every month column holds the FIRST DAY of the month (2026-09-01 means September 2026).
 
 ## Reference values
@@ -76,10 +75,12 @@ def _data_range(region_id: int) -> str:
     if row["first_month"] is None or row["last_month"] is None:
         return UNKNOWN_RANGE
 
-    text = f"Data runs from {row['first_month']:%Y-%m} to {row['last_month']:%Y-%m}"
+    latest = f"{row['last_month']:%Y-%m}"
+    text = f"Data runs from {row['first_month']:%Y-%m} to {latest}"
     if row["last_promotion"] is not None:
         text += f" (promotions to {row['last_promotion']:%Y-%m-%d})"
-    return text + "."
+    # Stating it saves a MAX(month) query on most questions.
+    return text + f'. The latest month is {latest}: use it as "latest month" directly, without querying MAX(month).'
 
 
 def _products(region_id: int) -> str:

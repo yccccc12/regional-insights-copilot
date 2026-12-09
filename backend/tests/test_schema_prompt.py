@@ -44,6 +44,8 @@ def test_brief_lists_the_products_and_data_range_from_the_database(monkeypatch):
     brief = schema_brief(1)
 
     assert "Data runs from 2023-10 to 2026-09 (promotions to 2026-09-30)." in brief
+    assert "The latest month is 2026-09" in brief
+    assert "without querying MAX(month)" in brief
     assert "Products (product_id, name): 1 Sprite, 2 Pepsi." in brief
 
 
@@ -92,6 +94,7 @@ def test_any_lookup_failure_falls_back_to_generic_wording(monkeypatch, error):
     brief = schema_brief(1)
 
     assert UNKNOWN_RANGE in brief
+    assert 'Use MAX(month) as "latest month"' in brief  # without the range, it must look it up
     assert UNKNOWN_PRODUCTS in brief
 
 

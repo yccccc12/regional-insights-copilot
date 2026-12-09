@@ -60,6 +60,18 @@ def test_years_months_and_question_numbers_are_ignored():
     assert flagged(answer) == []
 
 
+def test_a_year_on_its_own_is_not_a_figure():
+    channels = {"channel": "supermarket", "units_2026": 196926, "share_pct": "41.1"}
+    answer = "Supermarket is the biggest channel, at 41.1% of 2026 volume (196,926 units)."
+    assert flagged(answer, channels) == []
+    assert flagged("In 2026, supermarket led; 2025 was similar.", channels) == []
+
+
+@pytest.mark.parametrize("answer", ["Pepsi sold 2,026 units.", "Pepsi sold 2050 units.", "Share was 2026%."])
+def test_numbers_that_only_look_like_years_are_still_checked(answer):
+    assert flagged(answer, PEPSI, question="How did Pepsi do?") != []
+
+
 def test_remove_figures_replaces_only_unverified_ones():
     answer = "Sales fell from 8,000 to 6,500 (-1,500, -18.8%)."
     cleaned = remove_figures(answer, QUESTION, evidence_from_rows([{"a": 8000, "b": 6500}]))
@@ -119,7 +131,18 @@ def test_matching_direction_is_accepted(answer):
     assert flagged(answer, PEPSI, SPRITE) == []
 
 
-def test_a_fall_is_not_checked_because_a_drop_column_is_positive():
+def test_saying_a_percentage_fell_when_the_data_grew_is_flagged():
+    assert flagged("Sprite fell 16.67%.", SPRITE) == ["16.67%"]
+
+
+def test_swapped_figures_between_two_named_products_are_flagged():
+    cola = {"product": "Cola", "units": 12000}
+    lemon = {"product": "Lemon Soda", "units": 4000}
+    assert flagged("Cola sold 4,000 units while Lemon Soda sold 12,000.", cola, lemon) == ["4,000", "12,000"]
+    assert flagged("Cola sold 12,000 units while Lemon Soda sold 4,000.", cola, lemon) == []
+
+
+def test_a_fall_in_a_plain_number_is_not_checked_because_a_drop_column_is_positive():
     assert flagged("Pepsi fell by 1,500 units.", {"product": "Pepsi", "drop": 1500}) == []
 
 

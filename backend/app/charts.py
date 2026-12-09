@@ -94,7 +94,10 @@ class ChartBook:
 
     def _problem(self, args: ChartInput) -> str | None:
         if len(self.charts) >= MAX_CHARTS:
-            return f"At most {MAX_CHARTS} charts per answer."
+            return (
+                f"The limit of {MAX_CHARTS} charts per answer is reached and they are already created. "
+                "Do not call create_chart again; write the answer."
+            )
 
         rows = self.results.get(args.query_id)
         if rows is None:

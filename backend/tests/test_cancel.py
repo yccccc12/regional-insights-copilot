@@ -66,7 +66,7 @@ def test_other_reporter_errors_do_not_break_the_answer():
 def test_closing_the_stream_stops_the_agent(monkeypatch):
     stopped = threading.Event()
 
-    def endless_ask(question, *, region_id, history=(), on_step=None):
+    def endless_ask(question, *, region_id, history=(), on_step=None, user_id=None):
         try:
             for _ in range(500):  # at most about 5 seconds, so a failing test cannot hang
                 on_step("working")
@@ -95,7 +95,7 @@ def test_stream_that_is_never_read_still_stops_the_agent(monkeypatch):
     stopped = threading.Event()
     started = threading.Event()
 
-    def endless_ask(question, *, region_id, history=(), on_step=None):
+    def endless_ask(question, *, region_id, history=(), on_step=None, user_id=None):
         try:
             for _ in range(500):
                 started.set()
@@ -133,7 +133,7 @@ def test_chat_stops_the_agent_when_the_browser_leaves_and_frees_its_slot(monkeyp
     started = threading.Event()
     stopped = threading.Event()
 
-    def endless_ask(question, *, region_id, history=(), on_step=None):
+    def endless_ask(question, *, region_id, history=(), on_step=None, user_id=None):
         try:
             for _ in range(500):  # at most about 5 seconds, so a failing test cannot hang
                 started.set()
@@ -161,7 +161,7 @@ def test_chat_returns_the_answer_when_the_browser_stays(monkeypatch):
         async def is_disconnected(self) -> bool:
             return False
 
-    def slow_ask(question, *, region_id, history=(), on_step=None):
+    def slow_ask(question, *, region_id, history=(), on_step=None, user_id=None):
         time.sleep(0.05)
         return main.AgentResult(answer="done", sources=[])
 

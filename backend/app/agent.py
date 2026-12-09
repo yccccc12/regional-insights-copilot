@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.progress import ProgressHandler, StepReporter
 from app.schema_prompt import schema_brief
 from app.tools import RunSqlInput, run_sql
+from app.tracing import QuestionTrace, trace_question
 from app.verify import (
     collect_evidence,
     evidence_from_rows,
@@ -76,10 +77,17 @@ ANSWER_RULES = """\
 - Every figure you quote must appear in a query result. Never add, subtract, divide,
   average, round or estimate numbers yourself (no "~"). Percent change, differences,
   attainment %, totals and averages must be columns in the SQL: add them to the query
-  instead of working them out.
+  instead of working them out. This includes overall totals: if a query returns one row
+  per channel or product and you want the combined figure (total units, total change),
+  query that total too. Never add up the rows yourself.
 
 - Keep Observations to at most 5 bullets, biggest change first. Answer the question
   asked, in plain language for a sales manager, and add detail only if asked.
+
+- Query only what the question is about: its products, channels and period. Do not
+  pull long histories, other products or extra periods it did not ask for; one
+  comparison point (such as the previous month or the same month last year) is enough
+  context. If no period is given, use the latest month and say so.
 
 - Prefer one query that joins or aggregates over many small ones. When several
   independent lookups are needed, request them together in a single step.
@@ -221,13 +229,19 @@ def _cited(answer: str, question: str, messages: list) -> str:
     return add_citations(answer, question, query_numbers)
 
 
-def _correction(figures: list[str]) -> str:
+def _correction(figures: list[str], chart_count: int) -> str:
+    # Charts from earlier attempts are kept; without this the model tries to make them again.
+    charts_done = (
+        f"Your {chart_count} chart(s) are already created and kept. Do not call create_chart again. "
+        if chart_count
+        else ""
+    )
     return (
         f"These figures do not match your query results: {', '.join(figures)}. "
         "Each must be a value a query returned, for the product or channel you named, "
         "and the answer must not say it grew when the data fell. "
         "Run a query that returns them as columns, or remove them from the answer. "
-        "Do not calculate numbers yourself. Reply with the complete corrected answer "
+        f"Do not calculate numbers yourself. {charts_done}Reply with the complete corrected answer "
         "in the same structure, not just the changed lines."
     )
 
@@ -264,16 +278,29 @@ def ask(
     region_id: int,
     history: Sequence[HistoryTurn] = (),
     on_step: StepReporter | None = None,
+    user_id: str | None = None,
 ) -> AgentResult:
     """Run the agent, then send it back to fix any figure the queries did not return.
 
     on_step, when given, is called with a short plain-language message as the work progresses.
     """
-    report = on_step or (lambda _step: None)
-    config: dict = {"recursion_limit": 20}
+    with trace_question(question, user_id=user_id, region_id=region_id) as trace:
+        result = _answer(question, region_id=region_id, history=history, on_step=on_step, trace=trace)
+        trace.finish(result.answer, figures_removed=result.figures_removed)
+        return result
 
-    if on_step:
-        config["callbacks"] = [ProgressHandler(report)]
+
+def _answer(
+    question: str,
+    *,
+    region_id: int,
+    history: Sequence[HistoryTurn],
+    on_step: StepReporter | None,
+    trace: QuestionTrace,
+) -> AgentResult:
+    report = on_step or (lambda _step: None)
+    progress = [ProgressHandler(report)] if on_step else []
+    config: dict = {"recursion_limit": 20, "callbacks": [*progress, *trace.callbacks()]}
 
     started = time.monotonic()
     deadline = started + TOTAL_BUDGET_SECONDS
@@ -287,6 +314,7 @@ def ask(
 
         except GraphRecursionError:
             logger.warning("ask hit the step limit after %.1fs", time.monotonic() - started)
+            trace.score("step_limit_hit", 1)
 
             return AgentResult(answer=TOO_COMPLEX_ANSWER, sources=[])
 
@@ -294,12 +322,15 @@ def ask(
         report("Checking the figures against the data")
         evidence = collect_evidence(messages)
         unverified = ungrounded_figures(answer, question, evidence)
+        trace.check_figures(answer, unverified)
 
         if not unverified:
             logger.info(
                 "ask done corrections=%d charts=%d seconds=%.1f",
                 attempt, len(book.charts), time.monotonic() - started,
             )
+            trace.score("corrections", attempt)
+            trace.score("figures_removed", 0)
             return AgentResult(
                 answer=_cited(answer, question, messages),
                 sources=_collect_sources(messages),
@@ -309,9 +340,11 @@ def ask(
         if attempt == MAX_CORRECTIONS or time.monotonic() > deadline:
             break
 
-        messages = [*messages, {"role": "user", "content": _correction(unverified)}]
+        messages = [*messages, {"role": "user", "content": _correction(unverified, len(book.charts))}]
 
     logger.warning("ask removed %d unverified figure(s) after %.1fs", len(unverified), time.monotonic() - started)
+    trace.score("corrections", attempt)
+    trace.score("figures_removed", len(unverified))
 
     return AgentResult(
         answer=_cited(remove_figures(answer, question, evidence), question, messages) + UNVERIFIED_NOTE,

@@ -2,6 +2,8 @@ import asyncio
 import json
 import logging
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 import psycopg
@@ -11,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
+from app import tracing
 from app.agent import MAX_HISTORY_TURNS, AgentResult, HistoryTurn, ask
 from app.auth import CurrentUser, get_current_user
 from app.config import get_settings
@@ -21,7 +24,13 @@ from app.ratelimit import RateLimiter, RunLimiter
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Regional Insights Copilot")
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    yield
+    tracing.shutdown()  # send traces still buffered before the process exits
+
+
+app = FastAPI(title="Regional Insights Copilot", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().frontend_origins,
@@ -95,7 +104,12 @@ async def ask_unless_browser_leaves(
 
     run = asyncio.ensure_future(
         asyncio.to_thread(
-            ask, request.question, region_id=user.region_id, history=request.history, on_step=report_step
+            ask,
+            request.question,
+            region_id=user.region_id,
+            history=request.history,
+            on_step=report_step,
+            user_id=user.user_id,
         )
     )
     try:
@@ -154,7 +168,13 @@ async def chat_stream(request: ChatRequest, user: Annotated[CurrentUser, Depends
 
     def work() -> None:
         try:
-            result = ask(request.question, region_id=user.region_id, history=request.history, on_step=report_step)
+            result = ask(
+                request.question,
+                region_id=user.region_id,
+                history=request.history,
+                on_step=report_step,
+                user_id=user.user_id,
+            )
             send({"type": "result", "result": result.model_dump(mode="json")})
         except RequestCancelled:
             logger.info("chat stream stopped: browser disconnected user=%s", user.user_id)

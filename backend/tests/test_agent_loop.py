@@ -69,6 +69,25 @@ def test_model_is_sent_back_once_and_recovers(monkeypatch):
     correction = fake.payloads[1]["messages"][-1]["content"]
     assert "1,500" in correction
     assert "complete corrected answer" in correction
+    assert "create_chart" not in correction  # no charts were made, so nothing to warn about
+
+
+def test_a_correction_says_the_charts_are_already_made(monkeypatch):
+    fake = FakeAgent(["Pepsi sold 6,500, down 1,500.", "Pepsi sold 6,500 units."])
+    chart = Chart(chart_type="bar", title="Units", x="channel", y="units", series=None, data=[])
+
+    def build_agent_with_a_chart(region_id, book, deadline):
+        book.charts.append(chart)
+        return fake
+
+    monkeypatch.setattr(agent_module, "build_agent", build_agent_with_a_chart)
+
+    result = ask(QUESTION, region_id=1)
+
+    correction = fake.payloads[1]["messages"][-1]["content"]
+    assert "1 chart(s) are already created" in correction
+    assert "Do not call create_chart again" in correction
+    assert result.charts == [chart]
 
 
 def test_persistent_invented_figure_is_removed_with_a_note(monkeypatch):
