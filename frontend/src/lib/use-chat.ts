@@ -1,0 +1,50 @@
+"use client";
+
+import { useCallback, useState } from "react";
+
+import { ApiError, askQuestion } from "@/lib/api";
+import type { AgentResult } from "@/lib/types";
+
+export type Turn = {
+  id: number;
+  question: string;
+  status: "loading" | "done" | "error";
+  result?: AgentResult;
+  error?: string;
+};
+
+type Options = {
+  getToken: () => Promise<string | null>;
+  onSessionExpired: () => void;
+};
+
+export function useChat({ getToken, onSessionExpired }: Options) {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const busy = turns.some((turn) => turn.status === "loading");
+
+  const ask = useCallback(
+    async (question: string) => {
+      const id = Date.now();
+      const update = (patch: Partial<Turn>) =>
+        setTurns((current) => current.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)));
+
+      setTurns((current) => [...current, { id, question, status: "loading" }]);
+
+      try {
+        const token = await getToken();
+        if (!token) {
+          onSessionExpired();
+          return;
+        }
+        update({ status: "done", result: await askQuestion(token, question) });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) onSessionExpired();
+        const message = error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+        update({ status: "error", error: message });
+      }
+    },
+    [getToken, onSessionExpired],
+  );
+
+  return { turns, busy, ask };
+}
