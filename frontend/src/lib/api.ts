@@ -1,4 +1,4 @@
-import type { AgentResult, Me, StreamEvent } from "@/lib/types";
+import type { AgentResult, HistoryTurn, Me, StreamEvent } from "@/lib/types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
@@ -82,11 +82,12 @@ async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<Str
 export async function askQuestion(
   token: string,
   question: string,
+  history: HistoryTurn[],
   onStep: (text: string) => void,
 ): Promise<AgentResult> {
   const response = await send("/chat/stream", token, {
     method: "POST",
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, history }),
   });
   if (!response.body) throw new ApiError(null, INTERRUPTED);
 

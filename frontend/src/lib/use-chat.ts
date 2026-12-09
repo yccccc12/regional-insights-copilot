@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 
 import { ApiError, askQuestion } from "@/lib/api";
+import { buildHistory } from "@/lib/history";
 import type { AgentResult } from "@/lib/types";
 
 export type Turn = {
@@ -34,6 +35,7 @@ export function useChat({ getToken, onSessionExpired }: Options) {
           current.map((turn) => (turn.id === id ? { ...turn, steps: [...turn.steps, text] } : turn)),
         );
 
+      const history = buildHistory(turns);
       setTurns((current) => [...current, { id, question, status: "loading", steps: [] }]);
 
       try {
@@ -42,15 +44,17 @@ export function useChat({ getToken, onSessionExpired }: Options) {
           onSessionExpired();
           return;
         }
-        update({ status: "done", result: await askQuestion(token, question, addStep) });
+        update({ status: "done", result: await askQuestion(token, question, history, addStep) });
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) onSessionExpired();
         const message = error instanceof ApiError ? error.message : "Something went wrong. Try again.";
         update({ status: "error", error: message });
       }
     },
-    [getToken, onSessionExpired],
+    [turns, getToken, onSessionExpired],
   );
 
-  return { turns, busy, ask };
+  const reset = useCallback(() => setTurns([]), []);
+
+  return { turns, busy, ask, reset };
 }

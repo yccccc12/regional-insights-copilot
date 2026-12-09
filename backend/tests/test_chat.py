@@ -11,7 +11,7 @@ client = TestClient(app)
 MANAGER = CurrentUser("u1", "regional_manager", 1)
 
 
-def fake_ask(question, *, region_id):
+def fake_ask(question, *, region_id, history=()):
     return AgentResult(
         answer=f"region {region_id}: {question}",
         sources=[Source(purpose="check", sql="SELECT 1")],

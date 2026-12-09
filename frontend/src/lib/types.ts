@@ -24,6 +24,9 @@ export type AgentResult = {
   figures_removed: number;
 };
 
+/** An earlier question and the answer shown for it, sent back so follow-ups make sense. */
+export type HistoryTurn = { question: string; answer: string };
+
 /** One line of the POST /chat/stream response. */
 export type StreamEvent =
   | { type: "step"; text: string }

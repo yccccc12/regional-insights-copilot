@@ -37,7 +37,8 @@ class FakeAgent:
             HumanMessage(item["content"]) if isinstance(item, dict) else item
             for item in payload["messages"]
         ]
-        return {"messages": [*history, QUERY_CALL, RESULT_ROWS, AIMessage(answer)]}
+        queried = [] if QUERY_CALL in history else [QUERY_CALL, RESULT_ROWS]
+        return {"messages": [*history, *queried, AIMessage(answer)]}
 
 
 def use_agent(monkeypatch, answers) -> FakeAgent:
@@ -52,7 +53,7 @@ def test_clean_answer_returns_without_correction(monkeypatch):
     result = ask(QUESTION, region_id=1)
 
     assert fake.calls == 1
-    assert result.answer == "Pepsi sold 6,500 units."
+    assert result.answer == "Pepsi sold 6,500 units. [1]"
     assert result.figures_removed == 0
     assert [source.purpose for source in result.sources] == ["September units"]
 
@@ -63,7 +64,7 @@ def test_model_is_sent_back_once_and_recovers(monkeypatch):
     result = ask(QUESTION, region_id=1)
 
     assert fake.calls == 2
-    assert result.answer == "Pepsi sold 6,500 units."
+    assert result.answer == "Pepsi sold 6,500 units. [1]"
     assert result.figures_removed == 0
     correction = fake.payloads[1]["messages"][-1]["content"]
     assert "1,500" in correction
@@ -76,7 +77,7 @@ def test_persistent_invented_figure_is_removed_with_a_note(monkeypatch):
     result = ask(QUESTION, region_id=1)
 
     assert fake.calls == 3  # first try plus two corrections
-    assert result.answer == "Pepsi sold 6,500, down [unverified]." + UNVERIFIED_NOTE
+    assert result.answer == "Pepsi sold 6,500, down [unverified]. [1]" + UNVERIFIED_NOTE
     assert result.figures_removed == 1
 
 
@@ -131,7 +132,7 @@ def test_no_more_corrections_once_the_time_budget_is_used(monkeypatch):
     result = ask(QUESTION, region_id=1)
 
     assert fake.calls == 1  # no correction rounds
-    assert result.answer == "Pepsi sold 6,500, down [unverified]." + UNVERIFIED_NOTE
+    assert result.answer == "Pepsi sold 6,500, down [unverified]. [1]" + UNVERIFIED_NOTE
 
 
 def test_progress_steps_are_reported_to_the_caller(monkeypatch):

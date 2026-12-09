@@ -10,10 +10,11 @@ export function SourcesList({ sources }: { sources: Source[] }) {
       </h4>
       <ul className="mt-2 divide-y">
         {sources.map((source, index) => (
-          <li key={index}>
+          <li key={index} id={`source-${index + 1}`}>
             <details className="group py-2">
               <summary className="cursor-pointer list-none text-sm text-muted-foreground marker:hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
                 <span className="mr-1.5 inline-block transition-transform group-open:rotate-90">▸</span>
+                <span className="mr-1.5 font-medium text-foreground">{index + 1}.</span>
                 {source.purpose}
               </summary>
               <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs leading-relaxed">

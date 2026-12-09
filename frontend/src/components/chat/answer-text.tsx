@@ -15,6 +15,18 @@ function renderInlines(inlines: Inline[]): ReactNode {
             {inline.text}
           </code>
         );
+      case "citation":
+        return (
+          <sup key={index} className="ml-0.5">
+            <a
+              href={`#source-${inline.text}`}
+              aria-label={`Source ${inline.text}`}
+              className="rounded px-0.5 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              {inline.text}
+            </a>
+          </sup>
+        );
       default:
         return <span key={index}>{renderUnverified(inline.text)}</span>;
     }

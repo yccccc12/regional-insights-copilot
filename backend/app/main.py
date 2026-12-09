@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.agent import AgentResult, ask
+from app.agent import MAX_HISTORY_TURNS, AgentResult, HistoryTurn, ask
 from app.auth import CurrentUser, get_current_user
 from app.config import get_settings
 from app.db import run_query
@@ -32,6 +32,7 @@ chat_limiter = RateLimiter(max_calls=10, window_seconds=60)
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
+    history: list[HistoryTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
 
 
 def get_chat_user(user: Annotated[CurrentUser, Depends(get_current_user)]) -> CurrentUser:
@@ -69,9 +70,12 @@ def me(user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict:
 
 @app.post("/chat")
 def chat(request: ChatRequest, user: Annotated[CurrentUser, Depends(get_chat_user)]) -> AgentResult:
-    logger.info("chat user=%s region=%s question_chars=%d", user.user_id, user.region_id, len(request.question))
+    logger.info(
+        "chat user=%s region=%s question_chars=%d history_turns=%d",
+        user.user_id, user.region_id, len(request.question), len(request.history),
+    )
     
-    return ask(request.question, region_id=user.region_id)
+    return ask(request.question, region_id=user.region_id, history=request.history)
 
 
 @app.post("/chat/stream")
@@ -85,6 +89,7 @@ def chat_stream(request: ChatRequest, user: Annotated[CurrentUser, Depends(get_c
             result = ask(
                 request.question,
                 region_id=user.region_id,
+                history=request.history,
                 on_step=lambda text: events.put({"type": "step", "text": text}),
             )
             events.put({"type": "result", "result": result.model_dump(mode="json")})

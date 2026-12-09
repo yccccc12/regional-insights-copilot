@@ -27,30 +27,42 @@ describe("askQuestion", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(streamOf(lines.slice(0, 40), lines.slice(40) + "\n")));
     const steps: string[] = [];
 
-    const result = await askQuestion("token", "Q?", (text) => steps.push(text));
+    const result = await askQuestion("token", "Q?", [], (text) => steps.push(text));
 
     expect(steps).toEqual(["Reading your question", "Querying the data: units"]);
     expect(result).toEqual(RESULT);
+  });
+
+  it("sends the earlier turns with the question", async () => {
+    const line = JSON.stringify({ type: "result", result: RESULT });
+    const fetchMock = vi.fn().mockResolvedValue(streamOf(line + "\n"));
+    vi.stubGlobal("fetch", fetchMock);
+    const history = [{ question: "How did Pepsi do?", answer: "Pepsi sold 6,500 units." }];
+
+    await askQuestion("token", "And August?", history, () => {});
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(JSON.parse(init.body as string)).toEqual({ question: "And August?", history });
   });
 
   it("throws the server's message for an error event", async () => {
     const line = JSON.stringify({ type: "error", message: "Something went wrong on our side. Try again." });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(streamOf(line + "\n")));
 
-    await expect(askQuestion("token", "Q?", () => {})).rejects.toThrow("Something went wrong on our side.");
+    await expect(askQuestion("token", "Q?", [], () => {})).rejects.toThrow("Something went wrong on our side.");
   });
 
   it("explains an interrupted stream that never produced an answer", async () => {
     const line = JSON.stringify({ type: "step", text: "Reading your question" });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(streamOf(line + "\n")));
 
-    await expect(askQuestion("token", "Q?", () => {})).rejects.toThrow(/interrupted/);
+    await expect(askQuestion("token", "Q?", [], () => {})).rejects.toThrow(/interrupted/);
   });
 
   it("maps an HTTP failure to plain language", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 429 })));
 
-    const failure = await askQuestion("token", "Q?", () => {}).catch((error: unknown) => error);
+    const failure = await askQuestion("token", "Q?", [], () => {}).catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(ApiError);
     expect((failure as ApiError).status).toBe(429);

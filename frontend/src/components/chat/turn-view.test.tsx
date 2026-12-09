@@ -33,6 +33,28 @@ describe("TurnView", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Try again in a minute.");
   });
 
+  it("links each citation to its numbered source", () => {
+    render(
+      <TurnView
+        turn={{
+          id: 1,
+          question: "Q?",
+          status: "done",
+          steps: [],
+          result: {
+            answer: "**Observations**\n- North sold 38,482 units. [1]",
+            sources: [{ purpose: "Q3 units", sql: "SELECT 1" }],
+            charts: [],
+            figures_removed: 0,
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "Source 1" })).toHaveAttribute("href", "#source-1");
+    expect(screen.getByText("Q3 units").closest("li")).toHaveAttribute("id", "source-1");
+  });
+
   it("shows the answer, flags unverified figures and lists the sources", () => {
     render(
       <TurnView

@@ -93,3 +93,11 @@ def remove_figures(answer: str, question: str, grounded: list[float]) -> str:
         return match.group(0)
 
     return FIGURE.sub(replace, answer)
+
+
+def uses_figures_from(text: str, question: str, numbers: list[float]) -> bool:
+    """True when text has a checked figure that one query's rows contain."""
+    return any(
+        _needs_check(match, question) and _is_grounded(float(match.group(1).replace(",", "")), numbers)
+        for match in FIGURE.finditer(text)
+    )

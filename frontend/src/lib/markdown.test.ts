@@ -31,6 +31,18 @@ describe("parseMarkdown", () => {
 });
 
 describe("parseInline", () => {
+  it("finds source citations", () => {
+    expect(parseInline("Sold 6,500 units. [1][2]")).toEqual([
+      { kind: "text", text: "Sold 6,500 units. " },
+      { kind: "citation", text: "1" },
+      { kind: "citation", text: "2" },
+    ]);
+  });
+
+  it("leaves other bracketed text alone", () => {
+    expect(parseInline("[unverified] and [note]").every((part) => part.kind === "text")).toBe(true);
+  });
+
   it("finds bold, italic and code", () => {
     expect(parseInline("a **b** *c* `d`").map((part) => part.kind)).toEqual([
       "text",

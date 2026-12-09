@@ -4,7 +4,7 @@
  * nothing from the model is ever interpreted as HTML.
  */
 
-export type Inline = { kind: "text" | "bold" | "italic" | "code"; text: string };
+export type Inline = { kind: "text" | "bold" | "italic" | "code" | "citation"; text: string };
 export type ListItem = { inlines: Inline[]; depth: number };
 
 export type Block =
@@ -13,7 +13,8 @@ export type Block =
   | { kind: "list"; ordered: boolean; items: ListItem[] }
   | { kind: "rule" };
 
-const INLINE = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|`[^`]+`)/;
+// [1], [2]: the backend tags each line with the query numbers its figures came from.
+const INLINE = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|`[^`]+`|\[\d{1,2}\])/;
 const LIST_ITEM = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/;
 const HEADING = /^#{1,6}\s+(.*)$/;
 const BOLD_LINE = /^\*\*([^*]+)\*\*:?$/;
@@ -26,6 +27,9 @@ export function parseInline(text: string): Inline[] {
     .map((part): Inline => {
       if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
         return { kind: "bold", text: part.slice(2, -2) };
+      }
+      if (/^\[\d{1,2}\]$/.test(part)) {
+        return { kind: "citation", text: part.slice(1, -1) };
       }
       if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
         return { kind: "code", text: part.slice(1, -1) };

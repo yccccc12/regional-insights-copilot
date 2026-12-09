@@ -16,12 +16,12 @@ client = TestClient(app)
 MANAGER = CurrentUser("u1", "regional_manager", 1)
 
 
-def fake_ask(question, *, region_id, on_step=None):
+def fake_ask(question, *, region_id, history=(), on_step=None):
     on_step("Querying the data: check")
     return AgentResult(answer=f"region {region_id}: {question}", sources=[Source(purpose="check", sql="SELECT 1")])
 
 
-def failing_ask(question, *, region_id, on_step=None):
+def failing_ask(question, *, region_id, history=(), on_step=None):
     raise RuntimeError("database exploded: secret detail")
 
 
@@ -132,3 +132,74 @@ def test_progress_reaches_a_real_agent_loop_in_order():
     agent.invoke({"messages": [("user", "How did Pepsi do?")]}, {"callbacks": [ProgressHandler(steps.append)]})
 
     assert steps == ["Reading your question", "Querying the data: Pepsi units", "Analysing the results"]
+
+
+def _run_tool_returning(result: str) -> list[str]:
+    steps: list[str] = []
+
+    @tool("run_sql", args_schema=RunSqlInput)
+    def run_sql_tool(query: str, purpose: str) -> str:
+        """Pretend query tool."""
+        return result
+
+    run_sql_tool.invoke(
+        {"query": "SELECT 1", "purpose": "Pepsi units"},
+        config={"callbacks": [ProgressHandler(steps.append)]},
+    )
+    return steps
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        ('{"rows": [{"units": 1}, {"units": 2}], "row_count": 2}', "Got 2 rows for: Pepsi units"),
+        ('{"rows": [{"units": 1}], "row_count": 1}', "Got 1 row for: Pepsi units"),
+        ('{"rows": [], "row_count": 0}', "No data found for: Pepsi units"),
+        ('{"error": "Query failed: relation secret_table does not exist"}', "Adjusting a query for: Pepsi units"),
+    ],
+    ids=["many", "one", "none", "error"],
+)
+def test_finished_queries_report_a_row_count_or_a_retry(result, expected):
+    assert _run_tool_returning(result) == ["Querying the data: Pepsi units", expected]
+
+
+def test_error_text_and_values_never_reach_the_steps():
+    steps = _run_tool_returning('{"error": "Query failed: relation secret_table does not exist"}')
+
+    assert "secret_table" not in " ".join(steps)
+
+
+def test_a_result_that_is_not_json_adds_no_step():
+    assert _run_tool_returning("ok") == ["Querying the data: Pepsi units"]
+
+
+def test_row_counts_reach_the_steps_inside_a_real_agent_loop():
+    from langchain.agents import create_agent
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    class ScriptedModel(GenericFakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    call = AIMessage(
+        content="",
+        tool_calls=[{"name": "run_sql", "id": "c1", "args": {"query": "SELECT 1", "purpose": "Pepsi units"}}],
+    )
+    model = ScriptedModel(messages=iter([call, AIMessage(content="Done.")]))
+
+    @tool("run_sql", args_schema=RunSqlInput)
+    def run_sql_tool(query: str, purpose: str) -> str:
+        """Pretend query tool."""
+        return '{"rows": [{"units": 6500}], "row_count": 1}'
+
+    steps: list[str] = []
+    agent = create_agent(model, tools=[run_sql_tool])
+    agent.invoke({"messages": [("user", "How did Pepsi do?")]}, {"callbacks": [ProgressHandler(steps.append)]})
+
+    assert steps == [
+        "Reading your question",
+        "Querying the data: Pepsi units",
+        "Got 1 row for: Pepsi units",
+        "Analysing the results",
+    ]

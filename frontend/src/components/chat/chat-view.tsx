@@ -22,7 +22,7 @@ export function ChatView({ me, fullName }: { me: Me; fullName?: string }) {
     return data.session?.access_token ?? null;
   }, []);
   const signOut = useCallback(() => void getSupabase().auth.signOut(), []);
-  const { turns, busy, ask } = useChat({ getToken, onSessionExpired: signOut });
+  const { turns, busy, ask, reset } = useChat({ getToken, onSessionExpired: signOut });
 
   const bottomRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -41,6 +41,11 @@ export function ChatView({ me, fullName }: { me: Me; fullName?: string }) {
             <span className="hidden text-sm text-muted-foreground sm:inline">
               {me.region_name ? `${me.region_name} region` : "Your region"}
             </span>
+            {turns.length > 0 && (
+              <Button variant="outline" size="sm" onClick={reset} disabled={busy}>
+                New chat
+              </Button>
+            )}
             <Button variant="ghost" size="sm" onClick={signOut}>
               Sign out
             </Button>
