@@ -231,10 +231,6 @@ Tokens per answer were not measured.
 - The rate limiter and the cap on concurrent agent runs are in memory, so they apply per
   process.
 - Conversation history is kept in the browser and sent with each request.
-- Tracing is optional (Langfuse, on when `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
-  are set). Only the first 20 rows of each query result are sent to Langfuse.
-- Feedback needs tracing, and the server does not check that a trace belongs to the
-  manager who rates it. It is limited to 30 ratings a minute per manager.
 
 ## Project background
 
