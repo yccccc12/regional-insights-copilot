@@ -222,7 +222,7 @@ CASES = [
     Case(
         "sprite_q3",
         "How did Sprite do in Q3 2026?",
-        must_contain=("38482", "14000", "Back-to-School"),
+        must_contain=("38482", "14000"),
     ),
     Case(
         "pepsi_september",

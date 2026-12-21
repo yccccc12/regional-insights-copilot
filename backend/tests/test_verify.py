@@ -39,7 +39,30 @@ def test_dates_are_not_evidence():
     evidence = evidence_from_rows([PEPSI])
 
     assert 9 not in evidence.numbers
-    assert evidence.labels == {"pepsi"}
+
+
+def test_day_inside_an_iso_date_is_not_a_figure():
+    promotion = {"name": "Back-to-School Bundle", "end_date": "2026-09-30", "discount_pct": 15.0}
+
+    assert flagged("The Back-to-School Bundle ran 2026-09-01 to 2026-09-30 at 15% off.", promotion) == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "It ran 1-30 September.",
+        "It ran 1\u201330 Sep at 15% off.",
+        "It ended on 30th September.",
+        "It ran from 2026-09-01 to 2026-09-30.",
+        "It ended on Sep 30, 2026.",
+    ],
+)
+def test_dates_are_never_checked(answer):
+    assert flagged(answer, {"name": "Bundle", "discount_pct": 15.0}) == []
+
+
+def test_a_number_after_a_month_name_is_still_checked_when_it_is_not_a_date():
+    assert flagged("In September 6,500 units were sold.", {"units": 7000}) == ["6,500"]
 
 
 def test_figures_from_queries_pass():
@@ -78,81 +101,29 @@ def test_remove_figures_replaces_only_unverified_ones():
     assert cleaned == "Sales fell from 8,000 to 6,500 (-[unverified], -[unverified])."
 
 
-# ---- wrong product or channel ----
+# ---- the check is only "did a query return this figure" ----
 
 
-def test_a_figure_that_belongs_to_another_product_is_flagged():
-    assert flagged("Pepsi sold 14,000 units in September.", PEPSI, SPRITE) == ["14,000"]
+def test_a_figure_is_accepted_whichever_product_it_is_attributed_to():
+    assert flagged("Pepsi sold 14,000 units in September.", PEPSI, SPRITE) == []
 
 
-def test_naming_both_products_accepts_both_figures():
-    assert flagged("Sprite sold 14,000 units while Pepsi sold 6,500.", PEPSI, SPRITE) == []
-
-
-def test_a_plain_total_is_accepted_next_to_a_named_product():
+def test_a_total_is_accepted_next_to_a_named_product():
     assert flagged("Pepsi sold 6,500 of the 20,500 units.", PEPSI, SPRITE, {"total": 20500}) == []
-
-
-def test_no_named_product_means_no_entity_check():
-    assert flagged("Sales reached 14,000 units.", PEPSI, SPRITE) == []
-
-
-def test_each_sentence_is_checked_against_its_own_product():
-    answer = "Sprite sold 14,000 units. Pepsi sold 14,000 units."
-    assert flagged(answer, PEPSI, SPRITE) == ["14,000"]
-    assert remove_figures(answer, QUESTION, evidence_from_rows([PEPSI, SPRITE])) == (
-        "Sprite sold 14,000 units. Pepsi sold [unverified] units."
-    )
-
-
-def test_a_name_inside_a_longer_word_is_not_a_mention():
-    assert flagged("Sales of Pepsi-free items reached 14,000 units.", SPRITE) == []
-    assert flagged("The Spritely campaign reached 14,000 units.", PEPSI, SPRITE) == []
-
-
-def test_symbols_in_names_are_matched_literally():
-    rows = [{"product": "A&W", "units": 7000}, {"product": "Fanta", "units": 5000}]
-    assert flagged("A&W sold 5,000 units.", *rows) == ["5,000"]
-    assert flagged("A&W sold 7,000 units.", *rows) == []
-
-
-# ---- wrong direction ----
-
-
-def test_saying_a_measure_grew_when_the_data_fell_is_flagged():
-    assert flagged("Pepsi grew 18.75% to 6,500 units.", PEPSI) == ["18.75%"]
 
 
 @pytest.mark.parametrize(
     "answer",
-    ["Pepsi fell 18.75%.", "Pepsi was down 18.75%.", "Sprite grew 16.67%.", "Pepsi's change was 18.75%."],
+    [
+        "Pepsi coverage fell from 65.3% to 62.0%.",
+        "Pepsi grew 18.75% to 6,500 units.",
+        "Sprite fell 16.67%.",
+        "Pepsi fell by 1,500 units.",
+    ],
 )
-def test_matching_direction_is_accepted(answer):
-    assert flagged(answer, PEPSI, SPRITE) == []
-
-
-def test_saying_a_percentage_fell_when_the_data_grew_is_flagged():
-    assert flagged("Sprite fell 16.67%.", SPRITE) == ["16.67%"]
-
-
-def test_swapped_figures_between_two_named_products_are_flagged():
-    cola = {"product": "Cola", "units": 12000}
-    lemon = {"product": "Lemon Soda", "units": 4000}
-    assert flagged("Cola sold 4,000 units while Lemon Soda sold 12,000.", cola, lemon) == ["4,000", "12,000"]
-    assert flagged("Cola sold 12,000 units while Lemon Soda sold 4,000.", cola, lemon) == []
-
-
-def test_a_fall_in_a_plain_number_is_not_checked_because_a_drop_column_is_positive():
-    assert flagged("Pepsi fell by 1,500 units.", {"product": "Pepsi", "drop": 1500}) == []
-
-
-def test_growth_is_accepted_when_a_positive_value_also_matches():
-    assert flagged("Pepsi grew 18.75%.", {"pct_change": -18.75, "discount_pct": 18.75}) == []
-
-
-def test_a_later_figure_is_not_blamed_on_an_earlier_growth_word():
-    answer = "Pepsi grew from 8,000 to 6,500 units."
-    assert flagged(answer, {"product": "Pepsi", "units": 6500, "prior": 8000}) == []
+def test_direction_words_are_not_checked(answer):
+    rows = [{"product": "Pepsi", "units": 6500, "pct_change": -18.75, "drop": 1500, "coverage": 65.3, "later": 62.0}, SPRITE]
+    assert flagged(answer, *rows) == []
 
 
 # ---- small counts ----
