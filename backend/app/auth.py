@@ -16,7 +16,7 @@ from app.db import get_profile
 
 logger = logging.getLogger(__name__)
 
-# Asymmetric algorithms only: never accept HS256 (key confusion) or "none".
+# Asymmetric algorithms only
 ALGORITHMS = ["ES256", "RS256"]
 bearer = HTTPBearer(auto_error=False)
 
@@ -30,14 +30,13 @@ class CurrentUser:
 
 @lru_cache
 def _jwks_client() -> jwt.PyJWKClient:
+    """Client that downloads Supabase's public key"""
     url = f"{get_settings().supabase_url}/auth/v1/.well-known/jwks.json"
     return jwt.PyJWKClient(url, cache_keys=True, lifespan=600, timeout=5)
 
 
 def _unauthorized(detail: str = "Invalid or expired token") -> HTTPException:
-    return HTTPException(
-        status.HTTP_401_UNAUTHORIZED, detail, headers={"WWW-Authenticate": "Bearer"}
-    )
+    return HTTPException(status.HTTP_401_UNAUTHORIZED, detail, headers={"WWW-Authenticate": "Bearer"})
 
 
 def verify_token(token: str) -> dict:

@@ -69,7 +69,3 @@ def _with_row_limit(statement: exp.Select) -> exp.Select:
         return statement
 
     return statement.limit(MAX_ROWS)
-
-
-if __name__ == "__main__":
-    validate_sql("SELECT * FROM regions; DELETE FROM regions")

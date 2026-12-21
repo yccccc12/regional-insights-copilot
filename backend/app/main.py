@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
@@ -25,7 +25,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logger = logging.getLogger(__name__)
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    """Lets FastAPI use it to run setup, then cleanup."""
     yield
     tracing.shutdown()  # send traces still buffered before the process exits
 
@@ -87,13 +88,16 @@ def health() -> dict[str, str]:
 @app.get("/me")
 def me(user: Annotated[CurrentUser, Depends(get_current_user)]) -> dict:
     region_name = None
+
     if user.region_id is not None:
         try:
             rows = run_query("SELECT name FROM regions", region_id=user.region_id)
         except psycopg.Error as error:
             logger.error("region lookup failed: %s", error)
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Service unavailable") from error
+        
         region_name = rows[0]["name"] if rows else None
+
     return {"role": user.role, "region_id": user.region_id, "region_name": region_name}
 
 

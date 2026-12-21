@@ -17,9 +17,9 @@ class Settings(BaseSettings):
     # Agent runs at once, per process. Each holds a thread for up to 90 seconds.
     max_concurrent_runs: int = 8
     # Langfuse tracing is off unless both keys are set.
-    langfuse_public_key: str | None = None
-    langfuse_secret_key: str | None = None
-    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_public_key: str
+    langfuse_secret_key: str
+    langfuse_base_url: str
     # Keeps local test traces out of production dashboards.
     langfuse_environment: str = "development"
 
