@@ -15,19 +15,9 @@ is missing. All figures in the sample data are fictional.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Manager --> UI["Next.js UI"]
-    UI -->|"JWT"| API["FastAPI"]
-    API --> RBAC["RBAC: role + region from JWT"]
-    RBAC --> Agent["LangChain agent (Qwen)"]
-    Agent --> Guard["SQL guardrail"]
-    Guard --> DB[("Supabase Postgres<br/>read-only role + RLS")]
-    Agent --> Verify["Figure verifier"]
-    Verify --> UI
-```
+![Architecture: regional managers use the Next.js chat UI, which calls FastAPI. After a role and region check, a LangChain agent using Qwen runs queries through the SQL guardrail against a read-only Supabase database. The figure verifier checks the answer before it is shown, and Langfuse traces each request.](docs/ARCHITECTURE.png)
 
-The editable diagram is in [`docs/ARCHITECTURE.excalidraw`](docs/ARCHITECTURE.excalidraw).
+*Figure 1. How a question reaches the data and comes back as a checked answer.*
 
 1. The manager signs in with Supabase Auth. The browser sends the JWT to FastAPI.
 2. FastAPI verifies the token and takes the manager's **region from the token**, never
