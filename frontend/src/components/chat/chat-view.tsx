@@ -22,7 +22,7 @@ export function ChatView({ me, fullName }: { me: Me; fullName?: string }) {
     return data.session?.access_token ?? null;
   }, []);
   const signOut = useCallback(() => void getSupabase().auth.signOut(), []);
-  const { turns, busy, ask, reset } = useChat({ getToken, onSessionExpired: signOut });
+  const { turns, busy, ask, giveFeedback, reset } = useChat({ getToken, onSessionExpired: signOut });
 
   const bottomRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -75,7 +75,7 @@ export function ChatView({ me, fullName }: { me: Me; fullName?: string }) {
             </ul>
           </section>
         ) : (
-          turns.map((turn) => <TurnView key={turn.id} turn={turn} />)
+          turns.map((turn) => <TurnView key={turn.id} turn={turn} onFeedback={giveFeedback} />)
         )}
         <div ref={bottomRef} />
       </main>

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, askQuestion } from "@/lib/api";
+import { ApiError, askQuestion, sendFeedback } from "@/lib/api";
 
 function streamOf(...chunks: string[]): Response {
   const encoder = new TextEncoder();
@@ -13,7 +13,7 @@ function streamOf(...chunks: string[]): Response {
   return new Response(body, { status: 200 });
 }
 
-const RESULT = { answer: "A", sources: [], charts: [], figures_removed: 0 };
+const RESULT = { answer: "A", sources: [], charts: [], figures_removed: 0, trace_id: null };
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -67,5 +67,25 @@ describe("askQuestion", () => {
     expect(failure).toBeInstanceOf(ApiError);
     expect((failure as ApiError).status).toBe(429);
     expect((failure as ApiError).message).toMatch(/Try again in a minute/);
+  });
+});
+
+describe("sendFeedback", () => {
+  it("posts the rating and comment with the trace id", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await sendFeedback("token", "a".repeat(32), "down", "Wrong product");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/feedback$/);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ trace_id: "a".repeat(32), rating: "down", comment: "Wrong product" });
+  });
+
+  it("maps an HTTP failure to plain language", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 429 })));
+
+    await expect(sendFeedback("token", "a".repeat(32), "up", "")).rejects.toThrow(/Try again in a minute/);
   });
 });

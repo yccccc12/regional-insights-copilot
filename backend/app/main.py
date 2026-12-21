@@ -4,7 +4,7 @@ import logging
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
@@ -38,6 +38,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 chat_limiter = RateLimiter(max_calls=10, window_seconds=60)
+feedback_limiter = RateLimiter(max_calls=30, window_seconds=60)
 run_limiter = RunLimiter(get_settings().max_concurrent_runs)
 DISCONNECT_CHECK_SECONDS = 0.5
 CLIENT_CLOSED_REQUEST = 499  # nobody is listening, so the status is only for the logs
@@ -60,6 +61,21 @@ def get_chat_user(user: Annotated[CurrentUser, Depends(get_current_user)]) -> Cu
             headers={"Retry-After": "60"},
         )
     
+    return user
+
+
+def get_feedback_user(user: Annotated[CurrentUser, Depends(get_current_user)]) -> CurrentUser:
+    """A logged-in regional manager who is within the feedback limit."""
+    if user.role != "regional_manager" or user.region_id is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Feedback is available to regional managers only")
+
+    if not feedback_limiter.allow(user.user_id):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too much feedback sent. Please wait a minute and try again.",
+            headers={"Retry-After": "60"},
+        )
+
     return user
 
 
@@ -124,6 +140,20 @@ async def ask_unless_browser_leaves(
         return None
     finally:
         cancelled.set()  # also covers the request itself being cancelled
+
+
+class FeedbackRequest(BaseModel):
+    trace_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    rating: Literal["up", "down"]
+    comment: str = Field(default="", max_length=500)
+
+
+@app.post("/feedback", status_code=status.HTTP_204_NO_CONTENT)
+def feedback(request: FeedbackRequest, user: Annotated[CurrentUser, Depends(get_feedback_user)]) -> Response:
+    """Record a thumbs up or down on an answer. Does nothing when tracing is off."""
+    logger.info("feedback user=%s rating=%s comment_chars=%d", user.user_id, request.rating, len(request.comment))
+    tracing.record_feedback(request.trace_id, positive=request.rating == "up", comment=request.comment.strip())
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.post("/chat", response_model=AgentResult)

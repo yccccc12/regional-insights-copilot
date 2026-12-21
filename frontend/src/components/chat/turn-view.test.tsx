@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 
 import { TurnView } from "@/components/chat/turn-view";
 
@@ -46,6 +47,7 @@ describe("TurnView", () => {
             sources: [{ purpose: "Q3 units", sql: "SELECT 1" }],
             charts: [],
             figures_removed: 0,
+            trace_id: null,
           },
         }}
       />,
@@ -68,6 +70,7 @@ describe("TurnView", () => {
             sources: [{ purpose: "Q3 units", sql: "SELECT 1" }],
             charts: [],
             figures_removed: 0,
+            trace_id: null,
           },
         }}
       />,
@@ -77,5 +80,37 @@ describe("TurnView", () => {
     expect(screen.getByText("unverified")).toBeInTheDocument();
     expect(screen.getByText("Q3 units")).toBeInTheDocument();
     expect(screen.getByText(/How this was worked out \(2 steps\)/)).toBeInTheDocument();
+  });
+
+  describe("feedback buttons", () => {
+    const answered = (trace_id: string | null) => ({
+      id: 1,
+      question: "Q?",
+      status: "done" as const,
+      steps: [],
+      result: { answer: "**Observations**\n- Fine.", sources: [], charts: [], figures_removed: 0, trace_id },
+    });
+
+    it("are shown when the answer has a trace id", () => {
+      render(<TurnView turn={answered("a".repeat(32))} onFeedback={vi.fn()} />);
+
+      expect(screen.getByRole("button", { name: "Helpful" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Not helpful" })).toBeInTheDocument();
+    });
+
+    it("are hidden when tracing is off", () => {
+      render(<TurnView turn={answered(null)} onFeedback={vi.fn()} />);
+
+      expect(screen.queryByRole("button", { name: "Helpful" })).not.toBeInTheDocument();
+    });
+
+    it("send the trace id of their own answer", async () => {
+      const onFeedback = vi.fn().mockResolvedValue(undefined);
+      render(<TurnView turn={answered("b".repeat(32))} onFeedback={onFeedback} />);
+
+      await userEvent.click(screen.getByRole("button", { name: "Helpful" }));
+
+      expect(onFeedback).toHaveBeenCalledWith("b".repeat(32), "up", "");
+    });
   });
 });

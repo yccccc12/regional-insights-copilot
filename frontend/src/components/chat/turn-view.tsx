@@ -1,10 +1,20 @@
 import { AnswerText } from "@/components/chat/answer-text";
 import { ChartView } from "@/components/chat/chart-view";
+import { FeedbackBar } from "@/components/chat/feedback-bar";
 import { SourcesList } from "@/components/chat/sources-list";
 import { StepList } from "@/components/chat/step-list";
+import type { FeedbackRating } from "@/lib/types";
 import type { Turn } from "@/lib/use-chat";
 
-export function TurnView({ turn }: { turn: Turn }) {
+type Props = {
+  turn: Turn;
+  /** Without it, or without a trace id on the answer, the feedback buttons are not shown. */
+  onFeedback?: (traceId: string, rating: FeedbackRating, comment: string) => Promise<void>;
+};
+
+export function TurnView({ turn, onFeedback }: Props) {
+  const traceId = turn.result?.trace_id;
+
   return (
     <article className="py-8">
       <h2 className="border-l-[3px] border-primary pl-3 text-xl font-bold leading-snug sm:text-2xl">{turn.question}</h2>
@@ -30,6 +40,9 @@ export function TurnView({ turn }: { turn: Turn }) {
               <ChartView key={index} chart={chart} />
             ))}
             <SourcesList sources={turn.result.sources} />
+            {traceId && onFeedback && (
+              <FeedbackBar onSend={(rating, comment) => onFeedback(traceId, rating, comment)} />
+            )}
             {turn.steps.length > 0 && (
               <details className="group mt-4 text-sm">
                 <summary className="cursor-pointer list-none text-muted-foreground marker:hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">

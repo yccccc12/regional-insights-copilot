@@ -2,9 +2,9 @@
 
 import { useCallback, useState } from "react";
 
-import { ApiError, askQuestion } from "@/lib/api";
+import { ApiError, askQuestion, sendFeedback } from "@/lib/api";
 import { buildHistory } from "@/lib/history";
-import type { AgentResult } from "@/lib/types";
+import type { AgentResult, FeedbackRating } from "@/lib/types";
 
 export type Turn = {
   id: number;
@@ -54,7 +54,24 @@ export function useChat({ getToken, onSessionExpired }: Options) {
     [turns, getToken, onSessionExpired],
   );
 
+  const giveFeedback = useCallback(
+    async (traceId: string, rating: FeedbackRating, comment: string) => {
+      const token = await getToken();
+      if (!token) {
+        onSessionExpired();
+        return;
+      }
+      try {
+        await sendFeedback(token, traceId, rating, comment);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) onSessionExpired();
+        throw error;
+      }
+    },
+    [getToken, onSessionExpired],
+  );
+
   const reset = useCallback(() => setTurns([]), []);
 
-  return { turns, busy, ask, reset };
+  return { turns, busy, ask, giveFeedback, reset };
 }

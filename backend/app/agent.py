@@ -46,6 +46,7 @@ class AgentResult(BaseModel):
     sources: list[Source]
     charts: list[Chart] = []
     figures_removed: int = 0
+    trace_id: str | None = None  # sent back with feedback; None when tracing is off
 
 
 logger = logging.getLogger(__name__)
@@ -328,7 +329,7 @@ def ask(
     """
     with trace_question(question, user_id=user_id, region_id=region_id) as trace:
         result = _answer(question, region_id=region_id, history=history, on_step=on_step, trace=trace)
-        result = result.model_copy(update={"answer": remove_links(result.answer)})
+        result = result.model_copy(update={"answer": remove_links(result.answer), "trace_id": trace.trace_id})
         trace.finish(result.answer, figures_removed=result.figures_removed)
         return result
 

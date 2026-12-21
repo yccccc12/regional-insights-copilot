@@ -41,6 +41,10 @@ The editable diagram is in [`docs/ARCHITECTURE.excalidraw`](docs/ARCHITECTURE.ex
    verified are replaced with `[unverified]`.
 6. The UI streams progress steps, then shows the answer, charts and numbered sources.
    Each answer line is tagged `[1]`, `[2]` with the query that produced its figures.
+7. Under each answer the manager can give a thumbs up or down, with an optional comment
+   after a thumbs down. The click is sent to `POST /feedback` with the answer's trace id
+   and recorded as a `user_feedback` score on that trace in Langfuse. The buttons only
+   appear when tracing is on.
 
 ## Design decisions
 
@@ -238,8 +242,9 @@ Tokens per answer were not measured.
   process.
 - Conversation history is kept in the browser and sent with each request.
 - Tracing is optional (Langfuse, on when `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
-  are set). Only the first 20 rows of each query result are sent to Langfuse. There is no
-  user feedback capture yet.
+  are set). Only the first 20 rows of each query result are sent to Langfuse.
+- Feedback needs tracing, and the server does not check that a trace belongs to the
+  manager who rates it. It is limited to 30 ratings a minute per manager.
 
 ## Project background
 

@@ -40,6 +40,7 @@ def test_chat_returns_answer_and_sources(monkeypatch):
         "sources": [{"purpose": "check", "sql": "SELECT 1"}],
         "charts": [],
         "figures_removed": 0,
+        "trace_id": None,
     }
 
 

@@ -22,7 +22,11 @@ export type AgentResult = {
   sources: Source[];
   charts: ChartSpec[];
   figures_removed: number;
+  /** Sent back with feedback so it can be linked to the answer's trace. Null when tracing is off. */
+  trace_id: string | null;
 };
+
+export type FeedbackRating = "up" | "down";
 
 /** An earlier question and the answer shown for it, sent back so follow-ups make sense. */
 export type HistoryTurn = { question: string; answer: string };

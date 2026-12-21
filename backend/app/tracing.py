@@ -58,6 +58,19 @@ def _client() -> Langfuse | None:
     )
 
 
+def record_feedback(trace_id: str, *, positive: bool, comment: str) -> None:
+    """Attach a manager's thumbs up or down to the trace of the answer they rated."""
+    client = _client()
+    if client:
+        client.create_score(
+            trace_id=trace_id,
+            name="user_feedback",
+            value=1.0 if positive else 0.0,
+            data_type="BOOLEAN",
+            comment=comment or None,
+        )
+
+
 def shutdown() -> None:
     """Send any traces still buffered. Call when the app stops."""
     client = _client()
@@ -70,6 +83,11 @@ class QuestionTrace:
 
     def __init__(self, root: LangfuseAgent | None) -> None:
         self._root = root
+
+    @property
+    def trace_id(self) -> str | None:
+        """The id the manager's thumbs up or down is sent back with, or None when tracing is off."""
+        return self._root.trace_id if self._root else None
 
     def callbacks(self) -> list[CallbackHandler]:
         """The LangChain callback that records model and tool calls under this trace."""

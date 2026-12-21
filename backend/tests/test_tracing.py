@@ -104,3 +104,43 @@ def test_the_sql_tool_output_sent_to_langfuse_is_capped(exported):
     output = json.loads(tool_span.attributes["langfuse.observation.output"])
     assert len(output["rows"]) == 20
     assert output["rows_not_traced"] == 30
+
+
+def test_the_trace_id_is_none_when_tracing_is_off():
+    with trace_question("How did Pepsi do?", user_id="manager-1", region_id=3) as trace:
+        assert trace.trace_id is None
+
+
+def test_the_trace_id_identifies_the_questions_trace(exported):
+    with trace_question("How did Pepsi do?", user_id="manager-1", region_id=3) as trace:
+        trace_id = trace.trace_id
+
+    assert len(trace_id) == 32
+    tracing._client().flush()
+    root = next(span for span in exported.get_finished_spans() if span.name == "answer-question")
+    assert format(root.context.trace_id, "032x") == trace_id
+
+
+class FakeLangfuse:
+    def __init__(self) -> None:
+        self.scores: list[dict] = []
+
+    def create_score(self, **score) -> None:
+        self.scores.append(score)
+
+
+def test_feedback_becomes_a_score_on_the_trace(monkeypatch):
+    fake = FakeLangfuse()
+    monkeypatch.setattr(tracing, "_client", lambda: fake)
+
+    tracing.record_feedback("a" * 32, positive=False, comment="Wrong product")
+    tracing.record_feedback("b" * 32, positive=True, comment="")
+
+    assert fake.scores == [
+        {"trace_id": "a" * 32, "name": "user_feedback", "value": 0.0, "data_type": "BOOLEAN", "comment": "Wrong product"},
+        {"trace_id": "b" * 32, "name": "user_feedback", "value": 1.0, "data_type": "BOOLEAN", "comment": None},
+    ]
+
+
+def test_feedback_does_nothing_when_tracing_is_off():
+    tracing.record_feedback("a" * 32, positive=True, comment="")

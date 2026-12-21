@@ -1,4 +1,4 @@
-import type { AgentResult, HistoryTurn, Me, StreamEvent } from "@/lib/types";
+import type { AgentResult, FeedbackRating, HistoryTurn, Me, StreamEvent } from "@/lib/types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
@@ -102,4 +102,17 @@ export async function askQuestion(
     throw new ApiError(null, INTERRUPTED);
   }
   throw new ApiError(null, INTERRUPTED);
+}
+
+/** Send a thumbs up or down for an answer, with an optional comment after a thumbs down. */
+export async function sendFeedback(
+  token: string,
+  traceId: string,
+  rating: FeedbackRating,
+  comment: string,
+): Promise<void> {
+  await send("/feedback", token, {
+    method: "POST",
+    body: JSON.stringify({ trace_id: traceId, rating, comment }),
+  });
 }
