@@ -11,7 +11,11 @@ Every answer separates **Observations** (facts from the data) from **Possible
 explanations** (hypotheses), cites the queries behind each figure, and says so when data
 is missing. All figures in the sample data are fictional.
 
-<!-- Add a screenshot or demo GIF here: docs/demo.gif -->
+<video src="docs/demo.mp4" controls muted width="100%">
+  Your viewer can't play this video. <a href="docs/demo.mp4">Download the demo</a>.
+</video>
+
+*Demo: a regional manager asks a question and gets an answer that separates observations from possible explanations, with the queries behind each figure.*
 
 ## How it works
 
