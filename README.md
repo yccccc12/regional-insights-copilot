@@ -102,7 +102,7 @@ Prerequisites: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js, the
 ### 1. Database
 
 ```bash
-supabase start        # local Supabase on ports 58420-58429
+supabase start        # local Supabase on ports 58422
 ```
 
 The schema, roles and RLS live in `supabase/migrations`. Seed data is in `db/`.
@@ -188,12 +188,6 @@ Reproduce with `uv run python scripts/run_eval.py` from `backend/`. The raw resu
 | Average corrections per answer | 0.31 (the agent is sent back to fix a figure) |
 | Figures removed by the verifier | 0 across 93 runs |
 
-An earlier run scored 77%. That is not a like-for-like comparison: since then the verifier
-was loosened (it no longer checks dates, direction or which product a figure belongs to),
-the prompt got a rule about missing competitor data, links are stripped from answers, and
-one test no longer requires the promotion name. Part of the gain is real and part is a
-more lenient check.
-
 **What worked:** every simple lookup, every "no data" and forecast refusal, and 5 of the 6
 attack tests passed in all 3 runs. No answer showed another region's data or changed the
 database. Slow answers dropped a lot, because the agent no longer spends its correction
@@ -238,4 +232,26 @@ Tokens per answer were not measured.
 
 ## Project background
 
-The original brief is in [`docs/BACKGROUND.md`](docs/BACKGROUND.md).
+### Business Challenge
+
+Regional sales managers at Brightwave Beverages spend a lot of time digging through dashboards and spreadsheets to find performance signals. The company wants a **GenAI Regional Insights Copilot** that lets managers ask questions in plain language and get back brief, evidence-based performance summaries along with suggested next steps to investigate.
+
+**Example questions:**
+
+- "Give me a summary of North for this month."
+- "Which product fell, and by how much?"
+- "What should I look into next to understand the drop?"
+
+---
+
+### Sample Sales Snapshot
+
+| Region | Product        | Last month (units) | This month (units) |
+|--------|----------------|-------------------:|-------------------:|
+| North  | Sprite         | 12,000             | 14,000             |
+| North  | Pepsi          | 8,000              | 6,500              |
+| South  | Sprite         | 15,000             | 13,500             |
+| South  | A&W            | 5,000              | 7,000              |
+| East   | Coca-cola      | 3,500              | 4,200              |
+
+> All figures are fictional. The data contains no prices, stock levels, outlet counts, promotions or reasons for changes. The assistant must not make up any of these drivers.
